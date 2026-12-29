@@ -1,5 +1,5 @@
-import { rpc } from "@stellar/stellar-sdk";
-import { AssembledTransaction } from "@stellar/stellar-sdk/contract";
+import { contract, rpc } from "@stellar/stellar-sdk";
+import type { AssembledTransaction } from "@stellar/stellar-sdk/contract";
 import { SyloxError } from "../errors.js";
 
 /**
@@ -77,7 +77,7 @@ export async function maybeRestore<T>(
   try {
     await tx.simulate({ restore: true });
   } catch (e) {
-    if (e instanceof AssembledTransaction.Errors.RestorationFailure) {
+    if (e instanceof contract.AssembledTransaction.Errors.RestorationFailure) {
       throw new SyloxError(`The archived ledger entry restore failed: ${e.message}`, {
         code: null,
         contractErrorName: null,

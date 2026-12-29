@@ -1,7 +1,13 @@
 {
   "name": "@sylox/sdk",
-  "private": true,
   "version": "0.1.0",
+  "description": "Read issuer risk scores and credit events for Stellar tokens from the Sylox protocol.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sylox-labs/sylox.git",
+    "directory": "packages/sdk"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,7 +17,14 @@
       "default": "./dist/index.js"
     }
   },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "prepack": "rm -rf dist && npm run build",
     "generate:networks": "node scripts/generate-networks.mjs",
     "prebuild": "npm run generate:networks",
     "build": "tsc -p tsconfig.build.json",
@@ -22,7 +35,7 @@
     "smoke": "npm run build && node scripts/smoke.mjs"
   },
   "peerDependencies": {
-    "@stellar/stellar-sdk": "17.2.1"
+    "@stellar/stellar-sdk": ">=14.6.1 <17.0.0 || ^17.0.1"
   },
   "devDependencies": {
     "@stellar/stellar-sdk": "17.2.1",

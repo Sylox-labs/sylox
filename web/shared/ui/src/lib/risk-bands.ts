@@ -1,70 +1,38 @@
-// Single source of truth for the Sylox risk score bands: ranges, labels,
-// and color tokens. Every section that shows a score (hero, score scale,
-// feed preview) reads from here so the ramp never drifts between sections.
-//
-// Ranges per technical-doc.md §6.3. Colors: a traffic-light ramp (muted
-// green -> amber -> orange -> crimson) rather than the brief's original
-// "intensity ramp, not traffic lights" guidance — overridden deliberately
-// per explicit direction, so Normal reads unambiguously "healthy" and
-// Event reads unambiguously "failure," the way red/green already does
-// everywhere else. Desaturated to stay in step with the brand's muted
-// palette rather than a generic saturated status-light look.
+// The risk bands as the Sylox web apps use them: names, labels and
+// colors come from @sylox/risk-bands, which wallets also install. The
+// score ranges (technical-doc.md §6.3) and CSS tokens live here because
+// only these apps need them.
 
-export type RiskBandName = "normal" | "watch" | "warning" | "distress" | "event";
+import {
+  RISK_BANDS as SHARED_RISK_BANDS,
+  type RiskBand as SharedRiskBand,
+  type RiskBandName,
+} from "@sylox/risk-bands";
 
-export interface RiskBand {
-  name: RiskBandName;
-  label: string;
+export type { RiskBandName };
+
+export interface RiskBand extends SharedRiskBand {
   min: number;
   max: number;
   /** CSS color token (var(...)) used for text/fills representing this band. */
   colorVar: string;
-  /** Resolved hex, for contrast calculations and non-CSS contexts (canvas). */
-  colorHex: string;
 }
 
-export const RISK_BANDS: RiskBand[] = [
-  {
-    name: "normal",
-    label: "Normal",
-    min: 0,
-    max: 24,
-    colorVar: "var(--color-risk-normal)",
-    colorHex: "#7FB88A",
-  },
-  {
-    name: "watch",
-    label: "Watch",
-    min: 25,
-    max: 49,
-    colorVar: "var(--color-risk-watch)",
-    colorHex: "#E0B860",
-  },
-  {
-    name: "warning",
-    label: "Warning",
-    min: 50,
-    max: 74,
-    colorVar: "var(--color-risk-warning)",
-    colorHex: "#E08A4F",
-  },
-  {
-    name: "distress",
-    label: "Distress",
-    min: 75,
-    max: 100,
-    colorVar: "var(--color-risk-crimson)",
-    colorHex: "#FF3B30",
-  },
-  {
-    name: "event",
-    label: "Event",
-    min: 101,
-    max: 101,
-    colorVar: "var(--color-risk-crimson)",
-    colorHex: "#FF3B30",
-  },
-];
+const RANGES_AND_TOKENS: Record<
+  RiskBandName,
+  Pick<RiskBand, "min" | "max" | "colorVar">
+> = {
+  normal: { min: 0, max: 24, colorVar: "var(--color-risk-normal)" },
+  watch: { min: 25, max: 49, colorVar: "var(--color-risk-watch)" },
+  warning: { min: 50, max: 74, colorVar: "var(--color-risk-warning)" },
+  distress: { min: 75, max: 100, colorVar: "var(--color-risk-crimson)" },
+  event: { min: 101, max: 101, colorVar: "var(--color-risk-crimson)" },
+};
+
+export const RISK_BANDS: RiskBand[] = SHARED_RISK_BANDS.map((band) => ({
+  ...band,
+  ...RANGES_AND_TOKENS[band.name],
+}));
 
 /**
  * Resolve the band for a numeric score (0-100). "Event" is not reachable by

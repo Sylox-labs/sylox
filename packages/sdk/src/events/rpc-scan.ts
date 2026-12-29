@@ -110,7 +110,8 @@ interface SerializedCachedState {
 }
 
 function toScVal(value: unknown): xdr.ScVal {
-  if (xdr.ScVal.is(value)) return value;
+  // Not `xdr.ScVal.is`: only stellar-sdk 17 has it.
+  if (value instanceof xdr.ScVal) return value as xdr.ScVal;
   throw new Error("expected an xdr.ScVal");
 }
 

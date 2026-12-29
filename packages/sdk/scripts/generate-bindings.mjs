@@ -19,6 +19,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { browserSafeClient } from "./browser-safe-client.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // packages/sdk/scripts/ -> repo root is two levels up.
@@ -93,8 +94,10 @@ function generate(name, contractId, outDir) {
     ],
     { stdio: "inherit", cwd: sdkRoot },
   );
-  // No post-processing step - stellar-js generate's own output is
-  // already NodeNext-correct as-is (see stripJsExtensionsFromRelativeImports's doc comment).
+  // The relative imports need no change: stellar-js generate's own output
+  // is already NodeNext-correct (see stripJsExtensionsFromRelativeImports's doc comment).
+  const clientPath = path.join(outDir, "src", "client.ts");
+  writeFileSync(clientPath, browserSafeClient(readFileSync(clientPath, "utf8")));
 }
 
 const deployment = loadDeployment();
