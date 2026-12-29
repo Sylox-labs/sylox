@@ -11,20 +11,25 @@ data service ships.
 
 ## Installation
 
-`@sylox/sdk` is not yet published to npm. Its `package.json` is marked
-`"private": true` while the SDK itself is still settling, so
-`npm install @sylox/sdk` won't work against the public registry today.
-
-Once it's published, installation will be the ordinary:
+`@sylox/sdk` and `@sylox/badge` are ready to publish but not on npm
+yet. Once they are, install them the ordinary way:
 
 ```bash
-npm install @sylox/sdk
+npm install @sylox/sdk @sylox/badge
 ```
 
-Until then, if you're working inside this repo (an npm workspace),
-import it exactly the same way: npm's own workspace linking resolves
-`@sylox/sdk` to `packages/sdk` for you, with no path games needed. Code
-outside this repo can't depend on it yet.
+They work with `@stellar/stellar-sdk` 14.6.1 through 17, except 17.0.0.
+If your project doesn't have it yet, install it too. If it does, leave
+it out of the command, so npm keeps your version. Before 16.3.0,
+TypeScript also needs `skipLibCheck: true`. Sending transactions has
+only been tested on 17.
+
+Both are 0.x releases, so a minor version (0.1 to 0.2) can change the
+API.
+
+Inside this repo (an npm workspace), npm links each name to its folder
+under `packages/`. Build them once before importing them:
+`npm run build -w packages/sdk -w packages/badge`.
 
 ## Constructing a `Sylox` instance
 
@@ -67,7 +72,10 @@ export async function readOracle(issuedAsset: string) {
 `al.oracle` is a thin wrapper: every method returns the contract's own
 decoded value as-is, amounts and epochs as `bigint`, with no display
 formatting. `score()` throws a `SyloxError` (see below) if the asset
-isn't tracked by the oracle at all. `al.oracle` also exposes `band()`
+isn't tracked by the oracle at all; `scoreIfTracked()` returns `null`
+for that one case instead. Don't show a band on its own: see
+[Wallets: show issuer risk](/docs/integration-guides#wallets-show-issuer-risk)
+for what to check first. `al.oracle` also exposes `band()`
 (derived from `score()`), `latest()` (the newest hourly signal),
 `live()` (the newest sub-epoch, Pending and challengeable), `ring()`
 (the full per-epoch history with each slot's effective state already
@@ -143,8 +151,12 @@ fail.
 
 ## The `SyloxError` shape
 
-Every contract-facing read or write throws `SyloxError`, never a raw
-simulation error, on failure:
+When the contract rejects a read or write, the SDK throws a
+`SyloxError`. A network or RPC failure throws the underlying error
+instead. `firstEpoch()` is the exception: it wraps the failure in a
+`SyloxError` with a `null` code. Reads have no timeout, so add your own.
+
+To tell the two apart:
 
 ```ts
 export async function describeFailure(issuedAsset: string) {

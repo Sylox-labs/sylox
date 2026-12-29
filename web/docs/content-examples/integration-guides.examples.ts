@@ -11,30 +11,15 @@
 // (packages/sdk/src/index.ts and what it re-exports) - never the
 // technical-doc.md Section 20 pseudocode, which predates the SDK and
 // names methods (al.markets, al.staking) that were never built.
+import { Asset } from "@stellar/stellar-sdk";
 import { Sylox, Networks, type Signer } from "@sylox/sdk";
 
 declare const walletSigner: Signer;
 
 // START show-issuer-risk
-export async function showIssuerRisk(al: Sylox, issuedAsset: string) {
-  const band = await al.oracle.band(issuedAsset);
-  const stale = await al.oracle.isStale(issuedAsset);
-
-  if (stale) {
-    return "Data stale";
-  }
-  switch (band.tag) {
-    case "Normal":
-      return "Normal";
-    case "Watch":
-      return "Watch";
-    case "Warning":
-      return "Warning";
-    case "Distress":
-      return "Distress";
-    case "Event":
-      return "Event";
-  }
+export async function fetchIssuerRisk(al: Sylox, code: string, issuer: string) {
+  const issuedAsset = new Asset(code, issuer).contractId(Networks.Testnet.networkPassphrase);
+  return al.oracle.scoreIfTracked(issuedAsset);
 }
 // END show-issuer-risk
 

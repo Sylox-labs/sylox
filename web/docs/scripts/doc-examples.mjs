@@ -60,12 +60,12 @@ export function readText(path) {
 }
 
 /**
- * Finds every fenced ```ts ... ``` code block in MDX `source`, in
+ * Finds every fenced ```lang ... ``` code block in MDX `source`, in
  * order, and returns their inner text (fence lines excluded).
  */
-export function extractTsFences(source) {
+export function extractFences(source, lang) {
   const fences = [];
-  const pattern = /```ts\n([\s\S]*?)```/g;
+  const pattern = new RegExp("```" + lang + "\\n([\\s\\S]*?)```", "g");
   let match;
   while ((match = pattern.exec(source)) !== null) {
     fences.push(match[1].replace(/\n$/, ""));
