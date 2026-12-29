@@ -1,0 +1,23 @@
+[package]
+name = "lending-reference"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+sylox-types = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+risk-oracle = { path = "../risk-oracle", features = ["testutils"] }
+staking = { path = "../staking", features = ["testutils"] }
+treasury = { path = "../treasury", features = ["testutils"] }
+
+[features]
+testutils = ["soroban-sdk/testutils"]
