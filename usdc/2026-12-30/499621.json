@@ -1,0 +1,109 @@
+{
+  "format": "sylox-hour-1",
+  "network": "testnet",
+  "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "token": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "hour": 499621,
+  "starts": "2026-12-30T13:00:00Z",
+  "ledgers": {
+    "first": 6522388,
+    "last": 6523107,
+    "last_hash": "69623009cbf9e67ff78f497c22e793a1e9e3874ef0b830ddb6c6a186e81bc75d"
+  },
+  "price": {
+    "feed": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+    "symbol": "USDC",
+    "decimals": 14,
+    "readings": [
+      {
+        "stamp": 1798635600,
+        "price": "99991096880096",
+        "landed": 1798635627
+      },
+      {
+        "stamp": 1798635900,
+        "price": "99989162943585",
+        "landed": 1798635927
+      },
+      {
+        "stamp": 1798636200,
+        "price": "99980072022253",
+        "landed": 1798636227
+      },
+      {
+        "stamp": 1798636500,
+        "price": "99973243609280",
+        "landed": 1798636527
+      },
+      {
+        "stamp": 1798636800,
+        "price": "99971193048189",
+        "landed": 1798636827
+      },
+      {
+        "stamp": 1798637100,
+        "price": "99974490461802",
+        "landed": 1798637127
+      },
+      {
+        "stamp": 1798637400,
+        "price": "99975350962392",
+        "landed": 1798637427
+      },
+      {
+        "stamp": 1798637700,
+        "price": "99984234530981",
+        "landed": 1798637727
+      },
+      {
+        "stamp": 1798638000,
+        "price": "99974801248788",
+        "landed": 1798638027
+      },
+      {
+        "stamp": 1798638300,
+        "price": "99993067290484",
+        "landed": 1798638327
+      },
+      {
+        "stamp": 1798638600,
+        "price": "99974500470966",
+        "landed": 1798638627
+      },
+      {
+        "stamp": 1798638900,
+        "price": "99984855835665",
+        "landed": 1798638927
+      },
+      {
+        "stamp": 1798639200,
+        "price": "99987540520675",
+        "landed": 1798639227
+      }
+    ]
+  },
+  "pool": {
+    "id": "4cd1f6defba237eecbc5fefe259f89ebc4b5edd49116beb5536c4034fc48d63f",
+    "token_reserve": "1448724991992907",
+    "xlm_reserve": "1032645582909975"
+  },
+  "flows": {
+    "issued": "346270588710",
+    "redeemed": "954000000",
+    "clawed_back": "0",
+    "clawbacks": 0,
+    "freezes": 0,
+    "issuer_flag_changes": 0
+  },
+  "supply": "4002186339137131",
+  "servers": {
+    "events": [
+      "soroban-rpc.testnet.stellar.gateway.fm",
+      "soroban-testnet.stellar.org"
+    ],
+    "history": [
+      "horizon-testnet.stellar.org",
+      "rpc.ankr.com"
+    ]
+  }
+}
