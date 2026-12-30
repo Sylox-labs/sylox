@@ -46,8 +46,9 @@ export function riskBadge(score: RiskScoreInput | null, now: number = Date.now()
   const epoch = Number(score.epoch);
   if (epoch === 0) return UNRATED;
 
-  // `stale` alone is not enough: it goes back to false when a stopped
-  // feed resumes, up to days before the old score is replaced.
+  // `stale` alone is not enough: it was judged when the score was fetched,
+  // and before version 3 of the oracle it could be false for a score that
+  // was days old.
   const age = Math.floor(now / EPOCH_MS) - epoch;
   if (score.stale || age > MAX_SCORE_AGE_EPOCHS) {
     return { kind: "stale", lastBand: band.name, label: "Data stale", color: NEUTRAL_COLOR };

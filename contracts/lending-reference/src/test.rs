@@ -1,6 +1,7 @@
-//! Runs against the real `RiskOracle`, `Staking` and `Treasury`. The
-//! one stub, `broken_oracle`, plays a contract that is not a
-//! `RiskOracle`. Three oracle rules shape the fixtures: nothing is scored
+//! Runs against the real `RiskOracle`, `Staking` and `Treasury`. Of the
+//! two stubs, `broken_oracle` plays a contract that is not a
+//! `RiskOracle`, and `version_2_oracle` plays one from before version 3.
+//! Three oracle rules shape the fixtures: nothing is scored
 //! until an asset has 168 hours of its own history, hours only become
 //! final when a later post sweeps them, and a keeper cannot set the
 //! endpoint status (with no reporters it is always `Unknown`, a fixed
@@ -299,9 +300,12 @@ fn event_cleared_before_the_first_score_still_gets_nothing() {
     fx.post_hours(&asset, FIRST_EPOCH, 20, HALF_PEG);
     fx.oracle.set_event_band(&asset);
     fx.oracle.clear_event_band(&asset);
-    // The trap: even `RiskScore::stale` is false here.
+    // The trap: `band` looks healthy, although no score was ever computed.
     let score = fx.oracle.score(&asset);
-    assert_eq!((score.band, score.stale), (Band::Normal, false));
+    assert_eq!(
+        (score.epoch, score.band, score.stale),
+        (0, Band::Normal, true)
+    );
     assert_eq!(fx.factor(&asset), 0);
 }
 
@@ -318,9 +322,52 @@ fn old_score_gets_nothing_when_a_stopped_feed_resumes() {
     let score = fx.oracle.score(&asset);
     assert_eq!(
         (score.epoch, score.band, score.stale),
-        (scored_at, Band::Normal, false)
+        (scored_at, Band::Normal, true)
     );
     assert_eq!(fx.factor(&asset), 0);
+}
+
+mod version_2_oracle {
+    use soroban_sdk::{contract, contractimpl, Address, Env};
+    use sylox_types::RiskScore;
+
+    /// Answers with the score it was given. Before version 3 the real
+    /// oracle could call an old score up to date.
+    #[contract]
+    pub struct Version2Oracle;
+
+    #[contractimpl]
+    impl Version2Oracle {
+        pub fn __constructor(env: Env, score: RiskScore) {
+            env.storage().instance().set(&0, &score);
+        }
+
+        pub fn score(env: Env, _asset: Address) -> Result<RiskScore, risk_oracle::Error> {
+            Ok(env.storage().instance().get(&0).unwrap())
+        }
+    }
+}
+
+#[test]
+fn old_score_gets_nothing_even_if_the_oracle_calls_it_up_to_date() {
+    let env = Env::default();
+    let asset = Address::generate(&env);
+    let score = sylox_types::RiskScore {
+        epoch: FIRST_EPOCH,
+        score: 6,
+        band: Band::Normal,
+        formula_version: 1,
+        stale: false,
+    };
+    let oracle = env.register(version_2_oracle::Version2Oracle, (score,));
+    let lending = lending(&env, &oracle);
+    let too_old_from = (FIRST_EPOCH + MAX_SCORE_AGE_EPOCHS + 1) * EPOCH_SECS;
+
+    env.ledger().set_timestamp(too_old_from - 1);
+    assert_eq!(lending.collateral_factor_bps(&asset), BASE_FACTOR_BPS);
+
+    env.ledger().set_timestamp(too_old_from);
+    assert_eq!(lending.collateral_factor_bps(&asset), 0);
 }
 
 #[test]

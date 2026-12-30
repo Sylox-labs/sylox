@@ -17,9 +17,9 @@ use soroban_sdk::{contractclient, contracterror, contracttype, Address, Env};
 pub const EPOCH_SECS: u64 = 3_600;
 
 /// Matches `score_stale_after_epochs` (technical-doc.md Section 23).
-/// Checked against the score's own epoch because `RiskScore::stale`
-/// goes back to `false` as soon as a stopped feed resumes, up to days
-/// before the old score is replaced.
+/// `RiskScore::stale` says the same since version 3 of `RiskOracle`.
+/// Before that it went back to `false` as soon as a stopped feed
+/// resumed, up to days before the old score was replaced.
 pub const MAX_SCORE_AGE_EPOCHS: u64 = 5;
 
 #[contracttype]

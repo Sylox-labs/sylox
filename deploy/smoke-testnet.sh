@@ -102,9 +102,9 @@ fi
 
 EPOCH_SECS=3600
 
-# The oracle calls a score stale once its newest final hour is more than
-# this many hours back (SCORE_STALE_AFTER_EPOCHS in
-# contracts/risk-oracle/src/lib.rs). No final hour is newer than the
+# The oracle calls a score stale once the hour it was computed from is
+# more than this many hours back (SCORE_STALE_AFTER_EPOCHS in
+# contracts/risk-oracle/src/lib.rs). That hour is never newer than the
 # newest posted one, so a failure here means a stale score. A pass does
 # not prove a fresh one.
 MAX_HOURS_BEHIND=5

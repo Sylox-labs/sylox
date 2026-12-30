@@ -86,10 +86,12 @@ const _: () = assert!(
 const STALE_AFTER_EPOCHS: u64 = 3;
 
 /// technical-doc.md Section 23 `score_stale_after_epochs` default.
-/// Gates `score(asset).stale` and `check_stale`/`check_stale_internal`
-/// only, judged against a Final epoch (`newest_final`, or the stored
-/// score's own epoch): the signal Section 5.5 calls "is this asset's
-/// risk data current," not the depeg-coverage bound above. Sized from
+/// Gates `score(asset).stale` and `check_stale`/`check_stale_internal`,
+/// judged against the stored score's own epoch: the signal Section 5.5
+/// calls "is this asset's risk data current," not the depeg-coverage
+/// bound above. Also gates `recompute_score` (a Final hour older than
+/// this gets no score) and `history_status`, both judged against
+/// `newest_final`. Sized from
 /// the real structural lag a sub-epoch-built hour can carry between
 /// its own close and the next epoch becoming eligible to score from:
 /// one epoch for the hour's own close (an hour isn't even a build
@@ -98,13 +100,11 @@ const STALE_AFTER_EPOCHS: u64 = 3;
 /// sub-epoch's own dispute window, plus one epoch for the live
 /// poster's own cron interval (`SUB_EPOCH_GRID_SECS`, 5 minutes,
 /// rounded up to a full epoch) before a build is even attempted, plus
-/// one epoch of slack: 1 + 2 + 1 + 1 = 5. Confirmed against this
-/// revision's own observed testnet builds (deploy/post-demo-signals.sh's
-/// live poster, redeployed with PR #97): every hour that built took
-/// well under 2 hours from first becoming a build candidate to
-/// landing Final, so 5 leaves comfortable margin above the measured
-/// worst case while still being a real, derived bound rather than an
-/// arbitrarily large one. `STALE_AFTER_EPOCHS` above stayed at 3
+/// one epoch of slack: 1 + 2 + 1 + 1 = 5. An hour posted on time and
+/// built at once is Final a little over 2 hours after it closes, so 5
+/// leaves margin for a late build while still being a real, derived
+/// bound rather than an arbitrarily large one. `STALE_AFTER_EPOCHS`
+/// above stayed at 3
 /// because a sub-epoch-built hour's own finality lag was never part
 /// of what it was sized for in the first place (it predates v1.5's
 /// sub-epoch posting path entirely) and `is_stale`'s depeg-coverage
@@ -511,9 +511,10 @@ impl RiskOracle {
     /// `post_signals`'s own checks (keeper eligibility, sanity bounds,
     /// AMM cross check), disputable for `signal_dispute_secs` exactly
     /// as the hourly path already specifies. Recomputes the hour's own
-    /// provisional roll-up on every call, and attempts the hour's
-    /// build inline, the same way `post_signals` already
-    /// inline-triggers the hourly finality scan.
+    /// provisional roll-up on every call. It never builds the hour: the
+    /// sub-epoch it just posted is still Pending. `build_hour` has to be
+    /// called once the last one is decided, and within 5 hours of the
+    /// hour's start, before newer posts overwrite its sub-epochs.
     pub fn post_sub_signals(
         env: Env,
         keeper: Address,
@@ -1478,19 +1479,28 @@ impl RiskOracle {
 
     /// technical-doc.md Section 5.9 S4 (v1.5): permissionless. Builds
     /// `hour` if every one of its sub-epochs is Final, permanently
-    /// missing, or rejected; `post_sub_signals` already attempts this
-    /// inline on every post, so this exists for anyone to trigger a
-    /// build that is ready but that no further posting has happened to
-    /// trigger automatically (the same role `finalize_endpoint` plays
-    /// for the hourly backward finality scan). Returns
+    /// missing, or rejected with no repost possible any more. No posting
+    /// call does this, because the sub-epoch just posted is still
+    /// Pending. Only the call that closes the hour's last open dispute
+    /// does, and only if every sub-epoch is decided by then. Call it
+    /// within 5 hours of the hour's start: after that newer posts
+    /// overwrite the hour's sub-epochs, and a late build writes it Empty
+    /// for good, unless a dispute copied them to `HeldHour`. Returns
     /// `SubEpochNotReady` if at least one sub-epoch is still Pending
-    /// or Disputed; a never-posted hour (no sub-epoch at all, not even
-    /// a missing one within an active interval) is equally not ready,
-    /// since there is nothing to build from.
+    /// or Disputed, and for an hour nothing was posted for, since there
+    /// is nothing to build from. An hour posted whole through
+    /// `post_signals` returns `HourAlreadyPosted`: it has no sub-epochs,
+    /// so a build would read every one as permanently missing and write
+    /// the hour Empty, and it could not be posted again.
     pub fn build_hour(env: Env, asset: Address, hour: u64) -> Result<(), Error> {
         let config = Self::require_config(&env)?;
         sylox_types::ttl::extend_instance(&env);
         storage::get_asset_config(&env, &asset).ok_or(Error::UnknownAsset)?;
+        match storage::get_hour_posted_via(&env, &asset, hour) {
+            Some(storage::HourPostedVia::SubEpoch) => {}
+            Some(storage::HourPostedVia::HourlyFallback) => return Err(Error::HourAlreadyPosted),
+            None => return Err(Error::SubEpochNotReady),
+        }
 
         let now = env.ledger().timestamp();
         let sub_epoch_secs = current_sub_epoch_secs(&env, &asset, hour);
@@ -1498,24 +1508,19 @@ impl RiskOracle {
 
         let mut final_slots: Vec<RingSlot> = Vec::new(&env);
         let mut final_subs: Vec<u32> = Vec::new(&env);
-        let mut any_posted = false;
         for sub in 0..per_hour {
             let sub_start = sub_start_of(hour, sub, sub_epoch_secs);
             match sub_disposition(&env, &asset, hour, sub, sub_start, sub_epoch_secs, now) {
                 SubDisposition::Final(slot) => {
                     final_slots.push_back(slot);
                     final_subs.push_back(sub);
-                    any_posted = true;
                 }
                 SubDisposition::Pending(_) => return Err(Error::SubEpochNotReady),
                 SubDisposition::Disputed => return Err(Error::SubEpochNotReady),
                 SubDisposition::MissingWithinBackfill => return Err(Error::SubEpochNotReady),
                 SubDisposition::AwaitingRepost => return Err(Error::SubEpochNotReady),
-                SubDisposition::PermanentlyMissing => any_posted = true,
+                SubDisposition::PermanentlyMissing => {}
             }
-        }
-        if !any_posted {
-            return Err(Error::SubEpochNotReady);
         }
 
         try_build_hour(&env, &config, &asset, hour, &final_slots, &final_subs)
@@ -1653,7 +1658,12 @@ impl RiskOracle {
     /// Returns whatever `RiskScore` is currently stored, with `stale`
     /// recomputed fresh against the clock (so a score that was fresh
     /// when last written but has since gone quiet is reported stale
-    /// without needing a write to say so). Never calls
+    /// without needing a write to say so). `stale` is judged against
+    /// the stored score's own epoch, the same as `check_stale`, never
+    /// `newest_final`: after an outage new epochs become Final days
+    /// before there are enough of them to score again. The exception is
+    /// the Event band, which is returned as stored: a declared event
+    /// does not go out of date. Never calls
     /// `storage::set_score` or any other write; the actual computation
     /// happens in `recompute_score`, called from `post_signals`, the
     /// finality sweep, and `finalize_endpoint` (see those for exactly
@@ -1669,16 +1679,13 @@ impl RiskOracle {
     /// `set_event_in_progress` with no recompute required.
     pub fn score(env: Env, asset: Address) -> Result<RiskScore, Error> {
         storage::get_asset_config(&env, &asset).ok_or(Error::UnknownAsset)?;
-        let stored = storage::get_score(&env, &asset);
-        let newest_final = storage::get_newest_final(&env, &asset);
-
-        let result = match (stored, newest_final) {
-            (Some(current), Some(newest_final)) if current.band != Band::Event => RiskScore {
-                stale: is_stale_epoch(&env, newest_final, SCORE_STALE_AFTER_EPOCHS),
+        let result = match storage::get_score(&env, &asset) {
+            Some(current) if current.band != Band::Event => RiskScore {
+                stale: is_stale_epoch(&env, current.epoch, SCORE_STALE_AFTER_EPOCHS),
                 ..current
             },
-            (Some(current), _) => current, // Event band stays as stored regardless of staleness.
-            (None, _) => stale_score(&None),
+            Some(current) => current, // Event band stays as stored regardless of staleness.
+            None => stale_score(&None),
         };
         if result.band != Band::Event
             && storage::get_event_in_progress(&env, &asset)
@@ -1902,7 +1909,7 @@ fn is_stale_epoch(env: &Env, epoch: u64, threshold: u64) -> bool {
 /// state changing function makes on its own asset. Judges staleness
 /// against the STORED score's own epoch (a brand new asset with no
 /// score at all is stale by definition, matching `score()`'s own
-/// `(None, _)` branch), emits `asset_stale` exactly on the transition
+/// `None` branch), emits `asset_stale` exactly on the transition
 /// into stale, and clears `stale_announced` the moment a fresh,
 /// non-stale score is on record (no separate "recovered" event:
 /// `score_updated` already signals that a fresh score landed).
@@ -1942,7 +1949,9 @@ const CONFIG_KEY: Symbol = symbol_short!("CONFIG");
 const GOVERNOR_SET_KEY: Symbol = symbol_short!("GOV_SET");
 
 /// Issue #12. Bump by hand on every `upgrade()` this contract ships.
-const CONTRACT_VERSION: u32 = 2;
+/// Version 3: `build_hour` refuses an hour that has no sub-epoch posts,
+/// and `score().stale` is judged against the stored score's own epoch.
+const CONTRACT_VERSION: u32 = 3;
 /// Issue #12. Instance key for `sylox_types::upgrade::do_migrate`'s own
 /// "which version has this contract's storage already been migrated to"
 /// marker.

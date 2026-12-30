@@ -7,10 +7,14 @@
   "stellar_cli_version": "28.1.0",
   "constructor_nonce": "sylox-v1",
   "contracts": {
-    "risk_oracle": { "id": "CCENSA5ANAJAFBFOEB7AFVXYLNFORH55IKAPJLZL2W37G6S3QKHYQOON", "wasm_hash": "0f85f867b91b983db7cc5652c6389734b0a555fabb693c695ce77440ef507041", "wasm_size": 88275, "salt": "09ce54fca8df7896f83b043b639be3a72c3f4f5ba4516e78e6dac02b9ae37d58" },
-    "staking": { "id": "CA6G7IRRNBTUL55FBU4AL27JFI7C2RM37YQHGLXBV7O54Z2YZZGGZ5S5", "wasm_hash": "c532f2a172b4ed1915787619e35b679c5382c5fa3dfdadd65580febf17560b46", "wasm_size": 47405, "salt": "b022abd4a34b58b5be4c455501c7ed6d85234cf3e4ff76c1bfce8c47644a34fe" },
-    "treasury": { "id": "CBZSUKEWODFHKG5Z5ZPMCBON2LPJCIR46ZFN7HLIDTVQQS6DLDKLLTO4", "wasm_hash": "7f654b400e88d41f8ea6e39cc07a642fd20142cc833eba2c6c9ba0a12cdb76d9", "wasm_size": 14017, "salt": "35ec720f7cd8da028da64b18d5baa895898c9e405574e0e240ebcb1a43034e94" },
-    "event_registry": { "id": "CBKLNYRCZJXMKZUPZRFEZU4SALCOUGXF7MX766ZHVFRH5UN5WXLVDPGG", "wasm_hash": "dcf56fcf4f218f61dcd183ea31694493624b06c70479797e902f393e8c7c2070", "wasm_size": 47767, "salt": "8b6fea50aab8a1a4dcc735fe0dbd5ddfd00aeb836945546b0b5e4f05155c833c" }
+    "risk_oracle": { "id": "CCENSA5ANAJAFBFOEB7AFVXYLNFORH55IKAPJLZL2W37G6S3QKHYQOON", "wasm_hash": "8f2f156a7d89fcdf13ae123fc7064a6f31aa28009e9e8036b8f28f3e223428d9", "wasm_size": 92392, "git_commit": "eea119a7c79a0d6f4916547fa37a2e2f474c85f0", "salt": "09ce54fca8df7896f83b043b639be3a72c3f4f5ba4516e78e6dac02b9ae37d58",
+      "history": [{ "wasm_hash": "0f85f867b91b983db7cc5652c6389734b0a555fabb693c695ce77440ef507041", "wasm_size": 88275, "git_commit": "9dbeba77420fd3656e06cdb2dd233b89abdb52e6", "replaced_on": "2026-10-18" }] },
+    "staking": { "id": "CA6G7IRRNBTUL55FBU4AL27JFI7C2RM37YQHGLXBV7O54Z2YZZGGZ5S5", "wasm_hash": "7a1809653b590a4798e6c1c143fe284a91c079946ec706b15bc59e720169bc1d", "wasm_size": 48399, "git_commit": "eea119a7c79a0d6f4916547fa37a2e2f474c85f0", "salt": "b022abd4a34b58b5be4c455501c7ed6d85234cf3e4ff76c1bfce8c47644a34fe",
+      "history": [{ "wasm_hash": "c532f2a172b4ed1915787619e35b679c5382c5fa3dfdadd65580febf17560b46", "wasm_size": 47405, "git_commit": "9dbeba77420fd3656e06cdb2dd233b89abdb52e6", "replaced_on": "2026-10-18" }] },
+    "treasury": { "id": "CBZSUKEWODFHKG5Z5ZPMCBON2LPJCIR46ZFN7HLIDTVQQS6DLDKLLTO4", "wasm_hash": "2b65690dc439543bdb641e459c42ace989ef5fc958bd492d06a58dae09e4526f", "wasm_size": 14948, "git_commit": "eea119a7c79a0d6f4916547fa37a2e2f474c85f0", "salt": "35ec720f7cd8da028da64b18d5baa895898c9e405574e0e240ebcb1a43034e94",
+      "history": [{ "wasm_hash": "7f654b400e88d41f8ea6e39cc07a642fd20142cc833eba2c6c9ba0a12cdb76d9", "wasm_size": 14017, "git_commit": "9dbeba77420fd3656e06cdb2dd233b89abdb52e6", "replaced_on": "2026-10-18" }] },
+    "event_registry": { "id": "CBKLNYRCZJXMKZUPZRFEZU4SALCOUGXF7MX766ZHVFRH5UN5WXLVDPGG", "wasm_hash": "458cfb543bd500416c4f46cc744ac16d25644c222918a2c6b88e9eb4e8ea7486", "wasm_size": 49869, "git_commit": "eea119a7c79a0d6f4916547fa37a2e2f474c85f0", "salt": "8b6fea50aab8a1a4dcc735fe0dbd5ddfd00aeb836945546b0b5e4f05155c833c",
+      "history": [{ "wasm_hash": "dcf56fcf4f218f61dcd183ea31694493624b06c70479797e902f393e8c7c2070", "wasm_size": 47767, "git_commit": "9dbeba77420fd3656e06cdb2dd233b89abdb52e6", "replaced_on": "2026-10-18" }] }
   },
   "tusd": {
     "contract_id": "CAYG7PY2SRNVZDFKF5K65AUJTAD3LNSHGZWYVAZXPHNYYOF4MEMANXRU",

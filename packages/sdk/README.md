@@ -31,7 +31,7 @@ Do not show `score.band` on its own. [`@sylox/badge`](https://www.npmjs.com/pack
 1. `score` is `null`: the oracle does not track the token.
 2. `score.band.tag` is `"Distress"` or `"Event"`: show it, however old the score is. The oracle forces both while a credit event is open or declared.
 3. `score.epoch === 0n`: the token has never been scored, and its `Normal` band is a placeholder.
-4. `score.stale` is true, or `Math.floor(Date.now() / 3_600_000) - Number(score.epoch) > 5`: the score is out of date. `epoch` counts hours since 1970. After a long outage `stale` can be false for days while the score is old, so check both.
+4. `score.stale` is true, or `Math.floor(Date.now() / 3_600_000) - Number(score.epoch) > 5`: the score is out of date. `epoch` counts hours since 1970. Before version 3 of the oracle, `stale` could be false for days after a long outage, so check both.
 5. Otherwise, show `score.band.tag`.
 
 Reads are free simulations and need no account. A contract error throws a `SyloxError` with its `code` and `contractErrorName`. A network failure throws the underlying error. `firstEpoch()` is the exception: it wraps the failure in a `SyloxError` with a `null` code. Reads have no timeout, so add your own.

@@ -1248,8 +1248,16 @@ fn set_event_band_forces_event_and_is_sticky_until_cleared() {
     });
     assert_eq!(fx.client.band(&asset), Band::Event);
 
+    // A declared event does not go out of date. Only check_stale goes
+    // on counting from the score's own epoch.
+    env.ledger().set_timestamp(first_stale_time(170));
+    let declared = fx.client.score(&asset);
+    assert_eq!((declared.band, declared.stale), (Band::Event, false));
+    assert!(fx.client.check_stale(&asset));
+
     fx.client.clear_event_band(&asset);
-    assert_eq!(fx.client.band(&asset), Band::Normal);
+    let cleared = fx.client.score(&asset);
+    assert_eq!((cleared.band, cleared.stale), (Band::Normal, true));
 }
 
 #[test]
@@ -2654,6 +2662,40 @@ fn a_frozen_score_must_report_stale_judged_against_its_own_epoch() {
         "a score computed from an epoch this far in the past must report stale, \
          judged against the epoch it was actually computed from"
     );
+}
+
+/// After an outage, new epochs become Final days before there are
+/// enough of them to score again. Until then the stored score is the one
+/// from before the outage, and both reads must call it stale.
+#[test]
+fn a_score_from_before_an_outage_reads_stale_until_a_new_one_replaces_it() {
+    let env = Env::default();
+    let (fx, asset) = setup_with_asset(&env);
+    for epoch in 0..170u64 {
+        post_one_healthy_epoch(&env, &fx.client, &fx.staking, &asset, epoch);
+    }
+    let old_epoch = fx.client.score(&asset).epoch;
+
+    // Five days dark. Then hour after hour, to where 96 of the last 168
+    // are present again and the score is computed anew.
+    let resumed = 170 + 120;
+    let mut hours_final_under_the_old_score = 0;
+    for epoch in resumed..resumed + 168 {
+        post_one_healthy_epoch(&env, &fx.client, &fx.staking, &asset, epoch);
+        let score = fx.client.score(&asset);
+        assert_eq!(fx.client.check_stale(&asset), score.stale);
+        if score.epoch != old_epoch {
+            assert!(!score.stale);
+            break;
+        }
+        assert!(score.stale, "epoch {epoch}: the score is from {old_epoch}");
+        hours_final_under_the_old_score += u32::from(fx.client.is_final(&asset, &resumed));
+    }
+    assert!(
+        hours_final_under_the_old_score > 90,
+        "the test must cover the days in which newest_final runs ahead of the score"
+    );
+    assert!(fx.client.score(&asset).epoch > resumed);
 }
 
 #[test]

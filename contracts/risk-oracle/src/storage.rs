@@ -461,8 +461,8 @@ pub fn set_first_epoch_if_unset(env: &Env, asset: &Address, epoch: u64) {
 }
 
 /// Review item C1/C5: the newest epoch known to be effectively final.
-/// `score()` reads this (and only this; it is a pure read, never a
-/// scan) to know which epoch's window to have already scored.
+/// The finality scan and `history_status` read this. `score()` does not:
+/// it judges by the stored score's own epoch.
 pub fn get_newest_final(env: &Env, asset: &Address) -> Option<u64> {
     env.storage()
         .persistent()

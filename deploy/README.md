@@ -141,11 +141,10 @@ brings it back.
 The contracts' code entries are looked up by the Wasm hashes in
 `deployments/testnet.json`. After an upgrade the script looks after the
 old code until that record is updated (step 4 of the upgrade procedure
-below). That is the case today: the four contracts were upgraded in
-place on 18 October 2026 and the record still lists the code from
-before, so a run does not renew the code they run now. The code
-`EventRegistry` runs has already run out; the next transaction that
-uses it restores it and pays for that.
+below). The code `EventRegistry` runs has run out, because the record
+still listed the code from before the October 2026 upgrades until the
+end of December. The next transaction that uses it restores it and pays
+for that.
 
 **Entry scope: current-state keys only.** Current-state keys (one
 entry per asset/id, never growing) are tracked; per-epoch, per-hour or
@@ -253,13 +252,11 @@ caller).
    stellar contract invoke --id <contract id> --source-account <any identity> \
      --network testnet --send=no -- version
    ```
-4. **Update `deployments/testnet.json`** with the new `wasm_hash` for
-   that contract (and the old one, kept alongside it in a `history`
-   list or similar, for the full audit trail - the on-chain `Upgraded`
-   event itself only carries `old_version`, a small integer, never a
-   wasm hash: there is no SDK call that reads a contract's own current
-   wasm hash from within its own execution, so the event cannot verify
-   one even if a caller supplied it).
+4. **Update `deployments/testnet.json`** with the new `wasm_hash`,
+   `wasm_size` and `git_commit` for that contract, and move the old ones
+   to its `history` list, for the full audit trail: the on-chain `Upgraded`
+   event carries `old_version` and the new hash (`new_wasm_hash`), but
+   not the old hash.
 
 **Known gap: no 14 day timelock.** Section 17.2 assigns `Upgrade` a 14
 day timelock through `Governor` for every core contract, and
@@ -303,8 +300,8 @@ recorded in `deployments/testnet.json` (`git_commit`: `9dbeba7`,
 it - confirmed directly, not assumed: `version()` answered `1` on all
 four live contracts then (it answers `2` since they were upgraded in
 place later that month), and a fresh build of `9dbeba7` produces
-the exact same WASM hash as each one's own `wasm_hash` in
-`deployments/testnet.json`. The procedure above (build, `upgrade`,
+the exact same WASM hash as the oldest one in each contract's `history`
+in `deployments/testnet.json`. The procedure above (build, `upgrade`,
 verify `version()`, update the deployment record) is the real,
 usable path for every fix today - no fresh redeploy needed first.
 
