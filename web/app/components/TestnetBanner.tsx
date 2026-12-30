@@ -7,11 +7,10 @@
  *
  * "Live" here would describe the wrong thing: the contract READS are
  * live (every number on screen comes from a real RPC call, not a
- * mock), but the underlying VALUES on testnet are sample data posted
- * by deploy/post-demo-signals.sh, not a real price feed - there's no
- * live data service yet. Leave this wording in place until there is
- * one; swap it deliberately then, not as a side effect of some other
- * change.
+ * mock), but the VALUES stored on testnet are sample data, not a real
+ * price feed - there's no live data service yet. Leave this wording in
+ * place until there is one; swap it deliberately then, not as a side
+ * effect of some other change.
  */
 export function TestnetBanner() {
   return (

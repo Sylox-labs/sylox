@@ -24,9 +24,21 @@ const BAND_HEIGHT = 14;
 const BAND_GAP = 6; // Visual breathing room between the band and the value plot below it.
 const PLOT_TOP = BAND_HEIGHT + BAND_GAP;
 
-function formatAxisDate(timestampSecs: number): string {
+/**
+ * A UTC day, with the year only when it is not the current one: most
+ * hours on this page are recent, but data that stopped last year must
+ * not read as this year's. Shared with the Confirmed card so that the
+ * card and the chart write the same day the same way.
+ */
+export function formatUtcDay(timestampSecs: number): string {
   const date = new Date(timestampSecs * 1000);
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  const isThisYear = date.getUTCFullYear() === new Date().getUTCFullYear();
+  return date.toLocaleDateString(undefined, {
+    year: isThisYear ? undefined : "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 /**
@@ -37,8 +49,15 @@ function formatAxisDate(timestampSecs: number): string {
  * hour is still accumulating sub-epochs normally, while a Disputed hour
  * has had at least one sub-epoch challenged (and can have zero
  * undisputed ones left).
+ *
+ * An hour posted in one go (the hourly path) has no such count, so its
+ * coverage is null. The contract takes one challenge at a time, so a
+ * Disputed hour must not say that it can still be challenged.
  */
-function provisionalTooltip(state: PegHistoryPoint["state"], coverage: number): string {
+function pendingTooltip(state: PegHistoryPoint["state"], coverage: number | null): string {
+  if (coverage === null) {
+    return state === "Disputed" ? "Under dispute. No ruling yet." : "Posted. Can still be challenged.";
+  }
   if (state === "Disputed") {
     return coverage > 0
       ? `Under dispute. Based on ${coverage} of 12 undisputed sub-epochs.`
@@ -85,10 +104,12 @@ export function PegHistoryChart({ points, depegThreshold }: PegHistoryChartProps
   // lib/asset-data.ts) - a Pending hour past its own pending_until
   // counts as confirmed here too, matching known/pegRatio above.
   const confirmedCount = known.length;
-  const pendingCount = trackedPoints.filter(
-    (p) => p.state === "Pending" || p.state === "Disputed",
-  ).length;
-  const missingCount = trackedPoints.filter((p) => p.state === "Empty").length;
+  // The counts and the band cells both come from these two lists, so the
+  // legend can't count an hour the band leaves blank.
+  const pendingHours = trackedPoints.filter((p) => p.state === "Pending" || p.state === "Disputed");
+  const missingHours = trackedPoints.filter((p) => p.state === "Empty");
+  const pendingCount = pendingHours.length;
+  const missingCount = missingHours.length;
 
   const historyStartsLate = trackedPoints.length < points.length;
 
@@ -176,18 +197,6 @@ export function PegHistoryChart({ points, depegThreshold }: PegHistoryChartProps
       ? ((WIDTH - PAD_X * 2) / timeSpan) * (trackedPoints[1].timestamp - trackedPoints[0].timestamp) * 1.2
       : WIDTH - PAD_X * 2;
 
-  // Final hours stay exactly as drawn above (the line segments). Every
-  // other TRACKED hour - provisional (Pending/Disputed, still on the
-  // sub-epoch path) or genuinely missing (Empty) - gets its own small
-  // cell in the reserved band strip at the top instead of anything
-  // drawn in the value-plotting area below: there's no real value to
-  // plot for any of them, and the band keeps that fact visually
-  // unmistakable rather than letting it read as a value near zero.
-  const provisionalCells = trackedPoints.filter(
-    (p): p is PegHistoryPoint & { provisionalSubCoverage: number } => p.provisionalSubCoverage !== null,
-  );
-  const missingCells = trackedPoints.filter((p) => p.state === "Empty");
-
   return (
     <div>
       <svg
@@ -243,11 +252,13 @@ export function PegHistoryChart({ points, depegThreshold }: PegHistoryChartProps
         )}
         {/* The non-confirmed band itself: a dedicated strip at the very
             top (y=0 to BAND_HEIGHT), entirely outside the value-plotting
-            coordinate range y() ever returns - see PLOT_TOP. Missing
-            (Empty) cells get a plain muted fill; pending/disputed cells
-            get the hatch pattern, so the two are visually distinct from
-            each other as well as from a real value. */}
-        {missingCells.map((p) => (
+            coordinate range y() ever returns - see PLOT_TOP. No hour in
+            it has a settled value to plot, and the band keeps that from
+            reading as a value near zero. Missing (Empty) cells get a
+            plain muted fill; pending/disputed cells get the hatch
+            pattern, so the two are visually distinct from each other as
+            well as from a real value. */}
+        {missingHours.map((p) => (
           <rect
             key={`missing-${p.timestamp}`}
             x={x(p.timestamp) - hourWidthPx / 2}
@@ -260,16 +271,16 @@ export function PegHistoryChart({ points, depegThreshold }: PegHistoryChartProps
             <title>Missing. No signal posted for this hour.</title>
           </rect>
         ))}
-        {provisionalCells.map((p) => (
+        {pendingHours.map((p) => (
           <rect
-            key={`provisional-${p.timestamp}`}
+            key={`pending-${p.timestamp}`}
             x={x(p.timestamp) - hourWidthPx / 2}
             y={0}
             width={hourWidthPx}
             height={BAND_HEIGHT}
             fill="url(#peg-history-pending-hatch)"
           >
-            <title>{provisionalTooltip(p.state, p.provisionalSubCoverage)}</title>
+            <title>{pendingTooltip(p.state, p.provisionalSubCoverage)}</title>
           </rect>
         ))}
         {segments.map((d, i) => (
@@ -298,8 +309,8 @@ export function PegHistoryChart({ points, depegThreshold }: PegHistoryChartProps
       </svg>
 
       <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-cyber-tin/70">
-        <span>{formatAxisDate(points[0].timestamp)}</span>
-        <span>{formatAxisDate(points[points.length - 1].timestamp)}</span>
+        <span>{formatUtcDay(points[0].timestamp)}</span>
+        <span>{formatUtcDay(points[points.length - 1].timestamp)}</span>
       </div>
 
       {historyStartsLate && (
