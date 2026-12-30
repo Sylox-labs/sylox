@@ -1,6 +1,8 @@
 import {ContractEvent} from './types.js';
-import {Spec, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef} from '@stellar/stellar-sdk/contract';
-import {Address, xdr} from '@stellar/stellar-sdk';
+import type {AssembledTransaction, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef} from '@stellar/stellar-sdk/contract';
+import {Address, contract, xdr} from '@stellar/stellar-sdk';
+
+const {Client: ContractClient, Spec} = contract;
 
 export interface Client {
   /**

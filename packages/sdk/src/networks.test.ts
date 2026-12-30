@@ -73,28 +73,31 @@ describe("Networks.Testnet", () => {
  *    regression statically even before anyone runs the dynamic check.
  */
 describe("importing @sylox/sdk touches no node:* built-in", () => {
+  const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
+
+  function collectTsFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) return collectTsFiles(fullPath);
+      if (entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) return [fullPath];
+      return [];
+    });
+  }
+
+  function shippedFilesMatching(pattern: RegExp): string[] {
+    return collectTsFiles(srcDir)
+      .filter((file) => pattern.test(readFileSync(file, "utf8")))
+      .map((file) => path.relative(srcDir, file));
+  }
+
   it("has no actual node:* import/require statement anywhere under src/ (excluding tests and scripts)", () => {
-    const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
-    const nodeImportPattern = /\b(?:from|require\()\s*["']node:[a-z/_-]+["']/;
+    expect(shippedFilesMatching(/\b(?:from|require\()\s*["']node:[a-z/_-]+["']/)).toEqual([]);
+  });
 
-    function collectTsFiles(dir: string): string[] {
-      return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const fullPath = path.join(dir, entry.name);
-        if (entry.isDirectory()) return collectTsFiles(fullPath);
-        if (entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) return [fullPath];
-        return [];
-      });
-    }
-
-    const offenders: string[] = [];
-    for (const file of collectTsFiles(srcDir)) {
-      const source = readFileSync(file, "utf8");
-      if (nodeImportPattern.test(source)) {
-        offenders.push(path.relative(srcDir, file));
-      }
-    }
-
-    expect(offenders).toEqual([]);
+  // stellar-sdk 14 and 15 have a browser build for their main entry only.
+  // Code loaded from "/contract" there throws "Buffer is not defined".
+  it("takes only types from @stellar/stellar-sdk/contract", () => {
+    expect(shippedFilesMatching(/^(?!import type ).*["']@stellar\/stellar-sdk\/contract["']/m)).toEqual([]);
   });
 
   it("the built package (dist/index.js and everything it imports) runs under Node with every node:* built-in module stubbed to throw", async () => {

@@ -1178,6 +1178,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lending-reference"
+version = "0.1.0"
+dependencies = [
+ "risk-oracle",
+ "soroban-sdk",
+ "staking",
+ "sylox-types",
+ "treasury",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.190"
 source = "registry+https://github.com/rust-lang/crates.io-index"

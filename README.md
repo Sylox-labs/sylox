@@ -177,8 +177,8 @@ The full arithmetic, with rounding rules, is in [`technical-doc.md` Section 10.5
 
 | You are | Sylox gives you |
 | --- | --- |
-| **A wallet** | A risk badge for every issued asset in a user's balance, readable for free via RPC simulation |
-| **A lending protocol** | Bands to plug into collateral factors and borrow limits, read directly inside your own contract |
+| **A wallet** | A [risk badge](./packages/badge) for the issued assets in a user's balance, readable for free via RPC simulation |
+| **A lending protocol** | Bands to plug into collateral factors and borrow limits, read directly inside your own contract, with a [reference contract](./contracts/lending-reference) to copy |
 | **A treasury, NGO or fintech** | Cover against the issuer of the tokens you hold failing |
 | **A market maker or treasury with idle USDC** | Premium income for underwriting issuer risk you understand |
 | **An anchor** | A public, verifiable record that you are running safely |
@@ -230,7 +230,9 @@ For the full picture, including architecture, state machine and call sequence di
 | `MarketFactory`, `Series` | Implemented and tested; not yet part of the testnet deployment |
 | `Governor` | Implemented and tested; not yet deployed. The testnet admin key stands in for it until the handover in [`docs/design/governor.md`](./docs/design/governor.md) Section 10 |
 | AMM price and FX adapters | Stubs |
-| `@sylox/sdk` (`packages/sdk`) | In use by the web app |
+| `@sylox/sdk` (`packages/sdk`) | In use by the web app; ready to publish to npm |
+| Wallet badge (`packages/badge`) and its band labels (`packages/risk-bands`) | Implemented and tested; ready to publish to npm, `@sylox/risk-bands` first |
+| Lending example (`contracts/lending-reference`) | Implemented and tested; reference code to copy, not deployed |
 | Web app (`web/app`) | Live on testnet: asset explorer, asset pages, events list, event page with Checkpoint and Finalize actions. Markets, positions and faucet screens are not built yet |
 | Landing site and docs site | Live at [sylox.xyz](https://sylox.xyz) and [docs.sylox.xyz](https://docs.sylox.xyz/docs) |
 | Keeper, reporter node, indexer, API services | Not built yet; testnet uses a scripted demo poster in their place |
@@ -253,10 +255,13 @@ contracts/                 Soroban smart contracts (Rust, one Cargo workspace)
   governor/                multisig, timelock, upgrades, pausing (Section 17)
   adapters/                AMM price and FX reference adapters (Section 3.3)
   price-guard-mock/        test double for the optional PriceGuard
+  lending-reference/       example for lenders: risk score to collateral factor (Section 20.2)
 services/                  offchain services (placeholders, Section 18)
   keeper/  reporter-node/  indexer/  api/
 packages/
   sdk/                     @sylox/sdk, TypeScript client over the generated bindings
+  badge/                   @sylox/badge, issuer risk badge for wallets (Section 20.1)
+  risk-bands/              @sylox/risk-bands, band labels and colours shared by the badge and web/
   recompute/               deterministic signal recomputation tool
 web/                       npm workspace for the JS/TS side
   app/                     the Sylox app (Next.js), talks to contracts via @sylox/sdk

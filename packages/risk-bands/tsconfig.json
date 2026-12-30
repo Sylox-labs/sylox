@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "strict": true,
+    "allowJs": true,
+    "checkJs": true,
+    "types": [],
+    "noEmit": true
+  },
+  "files": ["index.js", "index.d.ts", "index.test.js"]
+}

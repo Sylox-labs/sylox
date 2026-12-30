@@ -470,6 +470,72 @@ jobs:
             echo "::error::Run 'npm run generate:networks -w packages/sdk' locally and commit the result."
             exit 1
           fi
+      # Everything above runs on the stellar-sdk version this repo is
+      # locked to. Keep this last: it swaps that version out.
+      - name: Unit tests, packages/sdk, on the oldest stellar-sdk it accepts
+        run: |
+          npm install --no-save -w packages/sdk @stellar/stellar-sdk@14.6.1
+          grep '"version": "14.6.1"' packages/sdk/node_modules/@stellar/stellar-sdk/package.json
+          npm test -w packages/sdk
+
+  badge:
+    name: packages/risk-bands and packages/badge (typecheck, test, install as a wallet would)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The badge's tests check that it accepts the SDK's real score
+      # type, which comes from the SDK's compiled dist/.
+      - name: Build packages/sdk
+        run: npm run build -w packages/sdk
+      - name: Typecheck
+        run: npm run typecheck -w packages/risk-bands -w packages/badge
+      - name: Unit tests
+        run: npm test -w packages/risk-bands -w packages/badge
+      # Workspace links hide packaging mistakes: a file missing from
+      # "files", or a dependency missing from package.json, only fails
+      # once the packed packages are installed outside this repo.
+      - name: Install the packed packages in an empty project and render a badge
+        run: |
+          packed=$(mktemp -d)
+          npm pack -w packages/risk-bands -w packages/sdk -w packages/badge --pack-destination "$packed"
+          cat > "$packed/wallet.mts" <<'EOF'
+          import { createElement } from "react";
+          import { renderToStaticMarkup } from "react-dom/server";
+          import { riskBadge } from "@sylox/badge";
+          import { RiskBadge } from "@sylox/badge/react";
+          import { Networks, riskOracleClient, Sylox } from "@sylox/sdk";
+
+          const sylox = new Sylox({ network: Networks.Testnet });
+          export const label = async (asset: string) => riskBadge(await sylox.oracle.scoreIfTracked(asset)).label;
+
+          const html = renderToStaticMarkup(createElement(RiskBadge, { score: null }));
+          if (!html.includes("Not rated")) throw new Error(html);
+          // Every score read starts with this. It makes no request.
+          riskOracleClient(Networks.Testnet);
+          EOF
+          # The oldest stellar-sdk that @sylox/sdk accepts, and the one this repo uses.
+          for stellar in 14.6.1 17.2.1; do
+            cd "$(mktemp -d)"
+            cp "$packed/wallet.mts" .
+            npm init -y
+            npm install "$packed"/*.tgz "@stellar/stellar-sdk@$stellar" react@19.3.0 react-dom@19.3.0 esbuild@0.28.2 \
+              typescript@5.9.3 @types/node@22.20.5 @types/react@19.3.0 @types/react-dom@19.3.0
+            node wallet.mts
+            npx tsc --noEmit --strict --skipLibCheck --module nodenext wallet.mts
+            # Browsers have `self` but no `Buffer`, which parts of stellar-sdk 14 and 15 need.
+            npx esbuild wallet.mts --bundle --platform=browser --define:self=globalThis --define:Buffer=undefined --format=esm --outfile=browser.mjs
+            # React's browser build keeps Node running, so exit once it has loaded.
+            node -e 'import("./browser.mjs").then(() => process.exit())'
+          done
+          # Newest only: before 17 stellar-sdk's own types fail this check, and before 16.3.0 so do ours.
+          npx tsc --noEmit --strict --module nodenext wallet.mts
+          # Projects on TypeScript's older module resolution ignore "exports".
+          npx tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution node wallet.mts
 
   deploy-sylox-docs:
     name: deploy sylox-docs to Railway

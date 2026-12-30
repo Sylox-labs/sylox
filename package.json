@@ -6,6 +6,8 @@
     "web/landing",
     "web/shared/ui",
     "web/docs",
-    "packages/sdk"
+    "packages/risk-bands",
+    "packages/sdk",
+    "packages/badge"
   ]
 }

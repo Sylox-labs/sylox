@@ -10,6 +10,7 @@ members = [
     "contracts/series",
     "contracts/governor",
     "contracts/price-guard-mock",
+    "contracts/lending-reference",
     "contracts/adapters/amm-soroswap",
     "contracts/adapters/fx-reference",
 ]

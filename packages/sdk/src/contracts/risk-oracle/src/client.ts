@@ -1,6 +1,8 @@
 import {Band, SubEpoch, SignalSet, SlotState, RingSlot, RiskScore, AssetConfig, SubEpochConfig, ContractEvent} from './types.js';
-import {Result, Spec, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef} from '@stellar/stellar-sdk/contract';
-import {Address, xdr} from '@stellar/stellar-sdk';
+import type {Result, AssembledTransaction, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef} from '@stellar/stellar-sdk/contract';
+import {Address, contract, xdr} from '@stellar/stellar-sdk';
+
+const {Client: ContractClient, Spec} = contract;
 
 export interface Client {
   band(args: { asset: string | Address }, options?: MethodOptions): Promise<AssembledTransaction<Result<Band, Error>>>;

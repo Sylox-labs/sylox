@@ -1,3 +1,4 @@
+import { StrKey } from "@stellar/stellar-sdk";
 import { riskOracleClient } from "./contracts/risk-oracle.js";
 import type { RingSlot, RiskScore, Band, SignalSet, SlotState, SubEpoch } from "./contracts/risk-oracle.js";
 import { scoreError, extractErrorCode, SyloxError } from "./errors.js";
@@ -38,6 +39,25 @@ export class Oracle {
       throw scoreError(extractErrorCode(tx));
     }
     return result.unwrap();
+  }
+
+  /**
+   * `score()`, or `null` when the oracle does not track the asset, which
+   * a wallet should show as "Not rated". Every other failure still
+   * throws: an unreachable RPC says nothing about the asset's risk.
+   */
+  async scoreIfTracked(asset: string): Promise<RiskScore | null> {
+    // The oracle does not track an issuer's own address (G...) either, so
+    // without this check that mix-up would read as "Not rated" for every token.
+    if (!StrKey.isValidContract(asset)) {
+      throw new Error(`Invalid asset: "${asset}" - expected the token's contract id (C...), not its issuer.`);
+    }
+    try {
+      return await this.score(asset);
+    } catch (e) {
+      if (e instanceof SyloxError && e.contractErrorName === "UnknownAsset") return null;
+      throw e;
+    }
   }
 
   /**

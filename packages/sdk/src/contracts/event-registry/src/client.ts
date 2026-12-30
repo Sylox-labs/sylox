@@ -1,6 +1,8 @@
 import {EventRecord, CoverGate, EventKind, EventDefinition, AssetEventStatus, CureProgress, ContractEvent} from './types.js';
-import {Result, Spec, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef} from '@stellar/stellar-sdk/contract';
-import {Address, xdr} from '@stellar/stellar-sdk';
+import type {Result, AssembledTransaction, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef} from '@stellar/stellar-sdk/contract';
+import {Address, contract, xdr} from '@stellar/stellar-sdk';
+
+const {Client: ContractClient, Spec} = contract;
 
 export interface Client {
   rule(args: { event_id: bigint; declare: boolean; reason: Uint8Array }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;

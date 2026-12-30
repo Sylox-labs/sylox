@@ -18,6 +18,8 @@ COPY web/app/package.json web/app/package.json
 COPY web/landing/package.json web/landing/package.json
 COPY web/shared/ui/package.json web/shared/ui/package.json
 COPY web/docs/package.json web/docs/package.json
+COPY packages/risk-bands/package.json packages/risk-bands/package.json
+COPY packages/badge/package.json packages/badge/package.json
 COPY packages/sdk/package.json packages/sdk/package.json
 COPY packages/sdk/src/contracts/event-registry/package.json packages/sdk/src/contracts/event-registry/package.json
 COPY packages/sdk/src/contracts/risk-oracle/package.json packages/sdk/src/contracts/risk-oracle/package.json

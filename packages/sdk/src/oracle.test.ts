@@ -83,6 +83,43 @@ describe("Oracle.score", () => {
   });
 });
 
+describe("Oracle.scoreIfTracked", () => {
+  const TOKEN = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+  const failedWith = (error: string) => ({ result: errResult(), simulation: { error } });
+
+  it("returns the score for a tracked asset", async () => {
+    const riskScore = { band: { tag: "Watch", values: undefined }, epoch: BigInt(42), formula_version: 1, score: 30, stale: false };
+    mockClient.score.mockResolvedValueOnce({ result: okResult(riskScore), simulation: undefined });
+    expect(await new Oracle(NETWORK).scoreIfTracked(TOKEN)).toBe(riskScore);
+  });
+
+  it("returns null when the oracle does not track the asset", async () => {
+    mockClient.score.mockResolvedValueOnce(failedWith("HostError: Error(Contract, #100)"));
+    expect(await new Oracle(NETWORK).scoreIfTracked(TOKEN)).toBeNull();
+  });
+
+  it("throws, never returns null, for any other contract error", async () => {
+    mockClient.score.mockResolvedValueOnce(failedWith("HostError: Error(Contract, #2)"));
+    await expect(new Oracle(NETWORK).scoreIfTracked(TOKEN)).rejects.toMatchObject({ code: 2 });
+  });
+
+  it("throws, never returns null, when the RPC cannot be reached", async () => {
+    mockClient.score.mockRejectedValueOnce(new Error("fetch failed"));
+    await expect(new Oracle(NETWORK).scoreIfTracked(TOKEN)).rejects.toThrow("fetch failed");
+  });
+
+  it.each([
+    ["the token's issuer", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"],
+    ["an asset code", "USDC"],
+    ["a mistyped contract id", `${TOKEN.slice(0, -1)}B`],
+    ["nothing", ""],
+  ])("throws, never returns null, when given %s", async (_what, notAToken) => {
+    mockClient.score.mockClear();
+    await expect(new Oracle(NETWORK).scoreIfTracked(notAToken)).rejects.toThrow("expected the token's contract id");
+    expect(mockClient.score).not.toHaveBeenCalled();
+  });
+});
+
 describe("Oracle.band", () => {
   it("derives the band from score()", async () => {
     const riskScore = { band: { tag: "Watch", values: undefined }, epoch: BigInt(1), formula_version: 1, score: 50, stale: false };

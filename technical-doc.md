@@ -472,6 +472,7 @@ flowchart TB
     GV[governor]
     AD1[adapters/amm-soroswap]
     AD2[adapters/fx-reference]
+    LR[lending-reference<br/>example for lenders]
   end
 
   TY --> RO
@@ -481,6 +482,7 @@ flowchart TB
   TY --> MF
   TY --> SE
   TY --> GV
+  TY --> LR
 
   RO -. cross contract call .-> AD1
   RO -. cross contract call .-> AD2
@@ -497,6 +499,7 @@ flowchart TB
   MF -. deploys from Wasm hash .-> SE
   MF -. "open_series checks" .-> RO
   MF -. "open_series checks" .-> ER
+  LR -. "score" .-> RO
 
   subgraph SVC["services/ (offchain, independent processes)"]
     KP[keeper]
@@ -507,6 +510,8 @@ flowchart TB
 
   subgraph PKG["packages/"]
     SDK[sdk]
+    BDG[badge]
+    RB[risk-bands]
     RC[recompute]
   end
 
@@ -519,6 +524,7 @@ flowchart TB
   SDK -- "wraps generated bindings for" --> RO
   SDK -- "wraps generated bindings for" --> ER
   SDK -- "wraps generated bindings for" --> SE
+  BDG -- "band labels and colours" --> RB
   KP -. "same recompute library" .-> RC
 ```
 
@@ -800,6 +806,7 @@ The `RiskOracle` contract stores one `SignalSet` per asset per epoch, posted by 
   - `stale_after_epochs` (default 3) gates `is_stale(asset)` only, judged against the newest *posted* epoch. `Series` and `MarketFactory` read this (through `is_stale`) to block new cover and new series. Section 8.6's depeg coverage logic depends on this staying a small, fixed bound on the open epoch plus keeper backlog (Section 8.6), so it is not sized around how long a sub-epoch-built hour can take to become Final; it predates sub-epoch posting (Section 5.9) entirely.
   - `score_stale_after_epochs` (default 5) gates `score(asset).stale` and `check_stale(asset)` only, judged against the *stored score's own epoch* (ADR-009): the signal this section calls "is this asset's risk data current." It is sized from the real structural lag a sub-epoch-built hour can carry between its own close and the next epoch becoming eligible to score from (one epoch for the hour's own close, plus the signal dispute window, plus the live poster's own cron interval rounded up to a full epoch, plus one epoch of slack), so a score built from a sub-epoch-posted hour does not read stale before that hour had any realistic chance to finish building.
   - An asset whose finality has stalled behind a gap (ADR-008) can keep posting fresh epochs while its score stays frozen on an old one; `is_stale` alone would miss this, `score().stale` and `check_stale` catch it. Prefer `check_stale`/`score().stale` wherever "is this asset's risk data current" is the actual question, and `is_stale` wherever "is new cover or a new series safe to open" is the question (ADR-009).
+  - As built, only `check_stale(asset)` uses the stored score's own epoch. `score(asset).stale` uses the newest *Final* epoch, so when a feed resumes after a long outage it can be `false` while the score is still days old. When you read `score`, also compare its `epoch` with the current hour (Section 20.2).
 - A brand new asset with fewer than 168 posted epochs (the 7 day baseline every score component needs, Section 6.5) also reads as stale, even while actively posting: there is not yet enough history to compute a trustworthy score at all, which is a different condition from "the data has gone old" but uses the same `stale` field, since nothing else in this spec distinguishes them.
 - While stale: `RiskScore.stale = true`; `MarketFactory` blocks new series and `Series` blocks new cover on that asset; existing cover is unaffected.
 - Staleness never triggers a credit event by itself.
@@ -1965,7 +1972,7 @@ Every state change emits a contract event. Topics are `("sylox", <event>, <prima
 - Since v1.5 (Section 5.9): treat `sub_signals_posted` values as provisional until `sub_signals_final`, the same relationship `signals_posted`/`signals_final` already has. `hour_built` is the hourly event to key "Confirmed" data on; `sub_signals_final` alone is "Live" data, not yet rolled into a score.
 - `asset_stale` fires once per transition into stale, never per call that merely observes an already announced stale state (ADR-009); treat its absence as "still fresh or already announced," not as "definitely fresh." A monitor calling `check_stale(asset)` once per epoch for every asset is what makes this event reliable in practice (Section 22.4).
 - Event status is per (asset, kind): key event history on (asset, kind, def\_version), not on asset alone.
-- `band_changed` and `event_declared` are the two events wallets and lenders should alert on; `event_escalated` carries the ruling deadline committee tooling should track.
+- `band_changed`, `event_proposed` and `event_declared` are the three events wallets and lenders should alert on; `event_escalated` carries the ruling deadline committee tooling should track.
 - Money movements reconcile per contract: `Series` events against collateral and premiums, `Staking` events against bonds and stakes, `Treasury` events against fees, slashed funds and rewards.
 
 ## 14. Error codes
@@ -2465,33 +2472,36 @@ Short, task oriented recipes for each kind of integrator. Each lists what to rea
 ### 20.1 Wallets: show issuer risk
 
 1. For each issued asset in the user's balances, look up its SAC address (the wallet already knows code and issuer; derive the SAC id).
-2. Call `RiskOracle.band(asset)` and `is_stale(asset)` via RPC simulation (free, no signing), or the public API for lists.
-3. Show a badge: Normal (none or green), Watch, Warning, Distress, Event. Show "Data stale" when stale; never show a stale score as current.
-4. Subscribe to `band_changed` and `event_declared` to notify users.
+2. Call `RiskOracle.score(asset)` via RPC simulation (free, no signing). One call returns the band, the epoch it was scored for and `stale`. `assets()` lists every tracked asset.
+3. Show a badge, checking in this order:
+   1. `UnknownAsset`: "Not rated", never "Safe".
+   2. Band Distress or Event: show it, however old the score is. The oracle forces both while a credit event is open or declared, so "Data stale" could hide a live event.
+   3. `epoch` is 0: "Not rated". The asset has never been scored, and its Normal band is a placeholder.
+   4. `stale`, or `epoch` more than `score_stale_after_epochs` hours old: "Data stale". Never show a stale score as current.
+   5. Otherwise: Normal, Watch or Warning.
+4. Subscribe to `band_changed`, `event_proposed` and `event_declared` to notify users. A credit event changes the band without a `band_changed`.
 5. Link to the asset's signal page so users see why, not just a colour.
 
-A reference badge component that implements these steps is planned as a drop in package for wallets.
+`@sylox/badge` ([`packages/badge`](./packages/badge)) implements step 3 as a plain function and a React component. The wallet fetches the score and passes it in.
 
-Pitfall: assets not covered by the oracle return `UnknownAsset`; show "Not rated", not "Safe".
+Pitfall: a failed read is not "Not rated". The risk is unknown, so show an error.
 
 ### 20.2 Lending protocols: use bands in risk parameters
 
-A reference Soroban lending contract built on the snippet below is planned, so lenders have working code to copy.
+[`contracts/lending-reference`](./contracts/lending-reference/src/lib.rs) is a working Soroban contract, tested against the real `RiskOracle`. Copy its [`src/oracle.rs`](./contracts/lending-reference/src/oracle.rs) into your own contract as it is; it needs only `soroban-sdk`. Its `collateral_factor_bps` returns:
 
-```rust
-let oracle = RiskOracleClient::new(&env, &oracle_addr);
-let band = oracle.band(&collateral_asset);
-let stale = oracle.is_stale(&collateral_asset);
-let factor_bps = match (band, stale) {
-    (_, true) => 0,                       // treat stale as unsafe for new borrows
-    (Band::Normal, _) => base_factor_bps,
-    (Band::Watch, _) => base_factor_bps * 9 / 10,
-    (Band::Warning, _) => base_factor_bps / 2,
-    _ => 0,                               // Distress or Event: no new borrows
-};
-```
+| Score | Collateral factor for a new borrow |
+| --- | --- |
+| Normal | The base factor |
+| Watch | 90% of the base factor |
+| Warning | 50% of the base factor |
+| Distress or Event | 0 |
+| Unregistered, never scored, or out of date | 0 |
+| The oracle cannot be read | An error, so the borrow fails |
 
-Read the band at borrow time inside your own contract; do not cache it across ledgers. Never liquidate on band changes alone; use them for new borrows and limits.
+Read the score at borrow time inside your own contract; do not cache it across ledgers. Never liquidate on band changes alone; use them for new borrows and limits. Disabling an asset in the oracle doesn't change its last score, so its factor can stay above 0 for a little over five hours.
+
+Pitfall: do not pair `band` with `is_stale`. For an asset with under 7 days of history, `band` is a placeholder Normal while `is_stale` is false, so that pair lends at the full factor against a token that has never been scored. Do not rely on `stale` alone either: after a long outage it can be false while the score is days old, so also compare `epoch` with the current hour.
 
 ### 20.3 Buyers (treasuries, NGOs, fintechs)
 
@@ -2636,10 +2646,11 @@ sylox/
     series/
     governor/
     adapters/         # amm-*, fx-*, optimistic-oracle
+    lending-reference/  # example integration for lenders (Section 20.2)
   services/
     keeper/  reporter-node/  indexer/  api/
   packages/
-    sdk/  recompute/
+    sdk/  badge/  risk-bands/  recompute/
   deploy/
     testnet.toml  mainnet.toml  deploy.sh
   tests/

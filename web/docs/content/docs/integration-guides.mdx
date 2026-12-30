@@ -16,66 +16,123 @@ writes) or without one (read-only).
 
 ## Wallets: show issuer risk
 
-For each issued asset a user holds, read its band and staleness, then
-show a plain label. Treat staleness as its own case, not as a band
-value: a stale score is never "current," whatever band it happens to
-carry.
+For each issued asset a user holds, read its score. The oracle knows
+assets by contract id, which you derive from the code and issuer you
+already have:
 
 ```ts
-export async function showIssuerRisk(al: Sylox, issuedAsset: string) {
-  const band = await al.oracle.band(issuedAsset);
-  const stale = await al.oracle.isStale(issuedAsset);
+import { Asset } from "@stellar/stellar-sdk";
 
-  if (stale) {
-    return "Data stale";
-  }
-  switch (band.tag) {
-    case "Normal":
-      return "Normal";
-    case "Watch":
-      return "Watch";
-    case "Warning":
-      return "Warning";
-    case "Distress":
-      return "Distress";
-    case "Event":
-      return "Event";
-  }
+export async function fetchIssuerRisk(al: Sylox, code: string, issuer: string) {
+  const issuedAsset = new Asset(code, issuer).contractId(Networks.Testnet.networkPassphrase);
+  return al.oracle.scoreIfTracked(issuedAsset);
 }
 ```
 
-An asset the oracle doesn't track at all throws a `SyloxError` with
-`contractErrorName: "UnknownAsset"` (see the [SDK reference](/docs/sdk-reference)
-for the error shape). Show "Not rated" for that case, never "Safe":
-not being tracked is not the same claim as being tracked and healthy.
+Then let `@sylox/badge` decide what to show:
+
+```tsx
+import { RiskBadge } from "@sylox/badge/react";
+
+<RiskBadge score={score} />
+```
+
+Without React, `riskBadge(score)` from `@sylox/badge` returns the
+label and color to draw yourself.
+
+| Badge | Meaning |
+| --- | --- |
+| Normal, Watch, Warning | The current risk band |
+| Distress | Severe stress, or a credit event is open |
+| Event | A credit event has been declared |
+| Data stale | The last score is out of date, so the current risk is unknown |
+| Not rated | Sylox doesn't track this asset, or hasn't scored it yet |
+
+Don't show `band` on its own. An asset that has never been scored
+reads as `Normal`, and an old score keeps its last band. If you can't
+use the package, check in this order: not tracked, Distress or Event,
+never scored (`epoch` is 0), out of date (`stale` is true, or `epoch`,
+which counts hours since 1970, is more than 5 behind the current hour),
+then the band.
+
+The number behind the band is `score.score`, from 0 (calm) to 100
+(severe). If you show it, keep it beside the badge: a credit event
+raises the band but not the number, so an asset marked Event can still
+read 0. Leave it out for Data stale and Not rated.
+
+Never turn "Not rated" into "Safe": not being tracked is not the same
+claim as being tracked and healthy. A failed request isn't "Not rated"
+either. `scoreIfTracked` returns `null` only when the oracle doesn't
+track the asset, and throws for anything else. If it throws you don't
+know the risk, so show your own error.
 
 Link from the badge to the asset's own page in the app so a user sees
 the signals behind the label, not just a color.
 
 ## Lending protocols: use bands in risk parameters
 
-A lending protocol reads the band at the moment it needs it (borrow
-time, inside its own contract call) rather than caching it across
-ledgers, so it can never act on a value that's gone stale since it was
-read. Something like:
+[`contracts/lending-reference`](https://github.com/Sylox-labs/sylox/tree/main/contracts/lending-reference)
+is a small contract that turns an asset's score into a collateral
+factor, tested against the real `RiskOracle`. To use it in your own
+contract:
+
+1. Copy `src/oracle.rs` as it is and add `mod oracle;`. It needs only
+   `soroban-sdk`.
+2. Store the `RiskOracle` address. The testnet one is in the
+   [contract reference](/docs/contract-reference).
+3. At borrow time, call
+   `oracle::collateral_factor_bps(&env, &risk_oracle, &asset, base_factor_bps)`,
+   so you never act on a cached score.
+
+It turns the score into a factor:
 
 ```rust
-let oracle = RiskOracleClient::new(&env, &oracle_addr);
-let band = oracle.band(&collateral_asset);
-let stale = oracle.check_stale(&collateral_asset);
-let factor_bps = match (band, stale) {
-    (_, true) => 0,                       // treat stale as unsafe for new borrows
-    (Band::Normal, _) => base_factor_bps,
-    (Band::Watch, _) => base_factor_bps * 9 / 10,
-    (Band::Warning, _) => base_factor_bps / 2,
-    _ => 0,                                // Distress or Event: no new borrows
-};
+pub fn collateral_factor_bps(
+    env: &Env,
+    oracle: &Address,
+    asset: &Address,
+    base_factor_bps: u32,
+) -> Result<u32, OracleCallFailed> {
+    let score = match RiskOracleClient::new(env, oracle).try_score(asset) {
+        Ok(Ok(score)) => score,
+        Err(Ok(OracleError::UnknownAsset)) => return Ok(0),
+        _ => return Err(OracleCallFailed),
+    };
+    if !is_current(env, &score) {
+        return Ok(0);
+    }
+
+    Ok(match score.band {
+        Band::Normal => base_factor_bps,
+        Band::Watch => base_factor_bps * 9 / 10,
+        Band::Warning => base_factor_bps / 2,
+        Band::Distress | Band::Event => 0,
+    })
+}
 ```
 
-Use the band for new borrows and limits, not as a trigger to liquidate
-an existing position on its own: a band change is a risk signal, not a
-credit event, and only a declared event is a statement that something
-has actually gone wrong.
+`MAX_SCORE_AGE_EPOCHS` is 5, so a score more than five hours old
+doesn't count:
+
+```rust
+fn is_current(env: &Env, score: &RiskScore) -> bool {
+    let current_epoch = env.ledger().timestamp() / EPOCH_SECS;
+    let age = current_epoch.checked_sub(score.epoch);
+    !score.stale && age.is_some_and(|epochs| epochs <= MAX_SCORE_AGE_EPOCHS)
+}
+```
+
+A factor of 0 means no new borrows: the asset isn't tracked, has never
+been scored, has an out of date score, or is in Distress or Event. An
+error means the oracle couldn't be read, so the borrow should fail.
+
+Disabling an asset in the oracle doesn't change its last score, so its
+factor can stay above 0 for a little over five hours.
+
+Use the factor for new borrows and limits, not as a trigger to
+liquidate an existing position on its own: a band change is a risk
+signal, not a credit event, and only a declared event is a statement
+that something has actually gone wrong.
 
 ## Buyers: check before you buy, and read the real definitions
 
