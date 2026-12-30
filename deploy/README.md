@@ -252,12 +252,10 @@ caller).
      --network testnet --send=no -- version
    ```
 4. **Update `deployments/testnet.json`** with the new `wasm_hash`,
-   `wasm_size` and `git_commit` for that contract (and move the old ones
-   to its `history` list, for the full audit trail - the on-chain `Upgraded`
-   event itself only carries `old_version`, a small integer, never a
-   wasm hash: there is no SDK call that reads a contract's own current
-   wasm hash from within its own execution, so the event cannot verify
-   one even if a caller supplied it).
+   `wasm_size` and `git_commit` for that contract, and move the old ones
+   to its `history` list, for the full audit trail: the on-chain `Upgraded`
+   event carries `old_version` and the new hash (`new_wasm_hash`), but
+   not the old hash.
 
 **Known gap: no 14 day timelock.** Section 17.2 assigns `Upgrade` a 14
 day timelock through `Governor` for every core contract, and

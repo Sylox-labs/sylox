@@ -86,10 +86,12 @@ const _: () = assert!(
 const STALE_AFTER_EPOCHS: u64 = 3;
 
 /// technical-doc.md Section 23 `score_stale_after_epochs` default.
-/// Gates `score(asset).stale` and `check_stale`/`check_stale_internal`
-/// only, judged against the stored score's own epoch: the signal
-/// Section 5.5 calls "is this asset's risk data current," not the
-/// depeg-coverage bound above. Sized from
+/// Gates `score(asset).stale` and `check_stale`/`check_stale_internal`,
+/// judged against the stored score's own epoch: the signal Section 5.5
+/// calls "is this asset's risk data current," not the depeg-coverage
+/// bound above. Also gates `recompute_score` (a Final hour older than
+/// this gets no score) and `history_status`, both judged against
+/// `newest_final`. Sized from
 /// the real structural lag a sub-epoch-built hour can carry between
 /// its own close and the next epoch becoming eligible to score from:
 /// one epoch for the hour's own close (an hour isn't even a build
@@ -98,12 +100,11 @@ const STALE_AFTER_EPOCHS: u64 = 3;
 /// sub-epoch's own dispute window, plus one epoch for the live
 /// poster's own cron interval (`SUB_EPOCH_GRID_SECS`, 5 minutes,
 /// rounded up to a full epoch) before a build is even attempted, plus
-/// one epoch of slack: 1 + 2 + 1 + 1 = 5. Confirmed against the
-/// testnet builds of October 2026: every hour that built took
-/// well under 2 hours from first becoming a build candidate to
-/// landing Final, so 5 leaves comfortable margin above the measured
-/// worst case while still being a real, derived bound rather than an
-/// arbitrarily large one. `STALE_AFTER_EPOCHS` above stayed at 3
+/// one epoch of slack: 1 + 2 + 1 + 1 = 5. An hour posted on time and
+/// built at once is Final a little over 2 hours after it closes, so 5
+/// leaves margin for a late build while still being a real, derived
+/// bound rather than an arbitrarily large one. `STALE_AFTER_EPOCHS`
+/// above stayed at 3
 /// because a sub-epoch-built hour's own finality lag was never part
 /// of what it was sized for in the first place (it predates v1.5's
 /// sub-epoch posting path entirely) and `is_stale`'s depeg-coverage
@@ -511,8 +512,9 @@ impl RiskOracle {
     /// AMM cross check), disputable for `signal_dispute_secs` exactly
     /// as the hourly path already specifies. Recomputes the hour's own
     /// provisional roll-up on every call. It never builds the hour: the
-    /// sub-epoch it just posted is still Pending, so `build_hour` has to
-    /// be called once the last one is decided.
+    /// sub-epoch it just posted is still Pending. `build_hour` has to be
+    /// called once the last one is decided, and within 5 hours of the
+    /// hour's start, before newer posts overwrite its sub-epochs.
     pub fn post_sub_signals(
         env: Env,
         keeper: Address,
@@ -1477,9 +1479,13 @@ impl RiskOracle {
 
     /// technical-doc.md Section 5.9 S4 (v1.5): permissionless. Builds
     /// `hour` if every one of its sub-epochs is Final, permanently
-    /// missing, or rejected. No posting call does this, because the
-    /// sub-epoch just posted is still Pending. Only the call that closes
-    /// the hour's last open dispute builds it by itself. Returns
+    /// missing, or rejected with no repost possible any more. No posting
+    /// call does this, because the sub-epoch just posted is still
+    /// Pending. Only the call that closes the hour's last open dispute
+    /// does, and only if every sub-epoch is decided by then. Call it
+    /// within 5 hours of the hour's start: after that newer posts
+    /// overwrite the hour's sub-epochs, and a late build writes it Empty
+    /// for good, unless a dispute copied them to `HeldHour`. Returns
     /// `SubEpochNotReady` if at least one sub-epoch is still Pending
     /// or Disputed, and for an hour nothing was posted for, since there
     /// is nothing to build from. An hour posted whole through

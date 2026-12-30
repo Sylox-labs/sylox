@@ -1,6 +1,7 @@
-//! Runs against the real `RiskOracle`, `Staking` and `Treasury`. The
-//! one stub, `broken_oracle`, plays a contract that is not a
-//! `RiskOracle`. Three oracle rules shape the fixtures: nothing is scored
+//! Runs against the real `RiskOracle`, `Staking` and `Treasury`. Of the
+//! two stubs, `broken_oracle` plays a contract that is not a
+//! `RiskOracle`, and `version_2_oracle` plays one from before version 3.
+//! Three oracle rules shape the fixtures: nothing is scored
 //! until an asset has 168 hours of its own history, hours only become
 //! final when a later post sweeps them, and a keeper cannot set the
 //! endpoint status (with no reporters it is always `Unknown`, a fixed
