@@ -5,10 +5,10 @@
 //! `signal_set`, `time_at_epoch` and `REALISTIC_EPOCH_BASE`
 //! conventions, never hand-computing a timestamp or epoch boundary.
 
-use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Address, Env};
+use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Address, BytesN, Env};
 use sylox_types::SlotState;
 
-use super::{setup_with_asset, signal_set};
+use super::{find_slot_by_epoch, setup_with_asset, signal_set};
 use crate::mocks::MockGovernor;
 use crate::{RiskOracle, RiskOracleClient};
 
@@ -790,6 +790,72 @@ fn build_hour_writes_empty_below_min_sub_coverage_bps() {
     );
 }
 
+/// S2: `build_hour` is permissionless, so it must leave alone an hour
+/// posted whole through `post_signals`, whatever state the hour is in.
+/// It has no sub-epochs: a build would read all of them as permanently
+/// missing and write it Empty, and nobody could post it again.
+#[test]
+fn build_hour_refuses_an_hour_posted_whole_and_changes_nothing() {
+    let env = Env::default();
+    let (client, governor, asset) = setup_with_governor_and_asset(&env);
+    // A dispute ruled by timeout records a miss against the committee.
+    crate::mocks::MockGovernorClient::new(&env, &governor).set_committee(&Address::generate(&env));
+    let keeper = Address::generate(&env);
+    let hour = REALISTIC_EPOCH_BASE;
+
+    // Posted late, after the sub-epochs' own backfill window: from then
+    // on every sub-epoch of the hour reads as permanently missing.
+    env.ledger()
+        .set_timestamp(hour_close(hour) + crate::SUB_BACKFILL_SECS + 1);
+    client.post_signals(&keeper, &asset, &signal_set(&env, hour, 9_900_000));
+
+    let assert_refused = |state: SlotState| {
+        let before = find_slot_by_epoch(&client.ring(&asset), hour);
+        assert_eq!(before.state, state);
+        assert_eq!(
+            client.try_build_hour(&asset, &hour),
+            Err(Ok(crate::Error::HourAlreadyPosted))
+        );
+        assert_eq!(find_slot_by_epoch(&client.ring(&asset), hour), before);
+    };
+
+    assert_refused(SlotState::Pending);
+
+    client.dispute_signals(
+        &Address::generate(&env),
+        &asset,
+        &hour,
+        &BytesN::from_array(&env, &[9u8; 32]),
+    );
+    assert_refused(SlotState::Disputed);
+
+    env.ledger()
+        .set_timestamp(env.ledger().timestamp() + crate::SIGNAL_DISPUTE_RULING_SECS);
+    client.resolve_signal_dispute_timeout(&asset, &hour);
+    assert_refused(SlotState::Final);
+}
+
+/// S4: an hour nothing was posted for has nothing to build from.
+/// Building it would move `newest_epoch` onto an hour without data, and
+/// `is_stale` would call a feed that stopped up to date.
+#[test]
+fn build_hour_refuses_an_hour_nothing_was_posted_for() {
+    let env = Env::default();
+    let (fx, asset) = setup_with_asset(&env);
+    let last_posted = REALISTIC_EPOCH_BASE;
+    super::post(&env, &fx.client, &asset, last_posted, 9_900_000);
+
+    let hour = last_posted + crate::STALE_AFTER_EPOCHS;
+    env.ledger()
+        .set_timestamp(hour_close(hour) + crate::SUB_BACKFILL_SECS + 1);
+    assert_eq!(
+        fx.client.try_build_hour(&asset, &hour),
+        Err(Ok(crate::Error::SubEpochNotReady))
+    );
+    assert_eq!(fx.client.newest_epoch(&asset), Some(last_posted));
+    assert!(fx.client.is_stale(&asset));
+}
+
 /// `SCORE_STALE_AFTER_EPOCHS` (not exported; mirrors this module's own
 /// `SIGNAL_DISPUTE_SECS` comment at the top of the file): an asset
 /// whose newest Final hour was built through the sub-epoch path, not
@@ -801,7 +867,7 @@ fn build_hour_writes_empty_below_min_sub_coverage_bps() {
 /// Builds 168 epochs of real history through the cheap hourly
 /// fallback path, then builds ONE further hour through sub-epochs
 /// (the realistic shape: an asset that historically posted hourly,
-/// like testnet USDC before the live poster's own build_hour fix),
+/// like testnet USDC in its first days),
 /// and checks `score().stale` on both sides of the boundary against
 /// that sub-epoch-built hour specifically, not an hourly one.
 #[test]

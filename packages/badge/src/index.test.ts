@@ -50,7 +50,7 @@ describe("an unrated asset", () => {
     expect(riskBadge(neverScored("Normal"), at(3))).toMatchObject({ kind: "unrated", label: "Not rated" });
   });
 
-  it("is not rated when an event was cleared before its first score, which the oracle reports as not stale", () => {
+  it("is not rated when an event was cleared before its first score, which the oracle reported as not stale before version 3", () => {
     expect(riskBadge(neverScored("Normal", false), at(3))).toMatchObject({ kind: "unrated" });
   });
 });

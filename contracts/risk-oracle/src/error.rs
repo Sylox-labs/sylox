@@ -56,13 +56,15 @@ pub enum Error {
     InvalidSubEpochInterval = 113,
     /// technical-doc.md Section 5.9 S4: `build_hour` called while at
     /// least one of the hour's sub-epochs is still Pending or Disputed,
-    /// i.e. not yet Final, permanently missing, or rejected.
+    /// i.e. not yet Final, permanently missing, or rejected, or called
+    /// for an hour nothing was posted for.
     SubEpochNotReady = 114,
     /// technical-doc.md Section 5.9 S2: an hour is posted through
     /// exactly one path, sub-epoch or hourly fallback, never both. A
     /// sub-epoch post against an hour already posted through the
     /// fallback path, or a fallback post against an hour that already
-    /// has a sub-epoch posted, both return this.
+    /// has a sub-epoch posted, both return this, and so does
+    /// `build_hour` for an hour posted through the fallback path.
     HourAlreadyPosted = 115,
     /// Issue #12: `migrate` called with a `target_version` already
     /// applied (or an older one). Each storage-shape migration runs at
