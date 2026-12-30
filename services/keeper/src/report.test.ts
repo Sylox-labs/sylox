@@ -101,7 +101,7 @@ The newest closed hour is saved.
 | 2026-12-29 23:00 UTC | 1.000123 | 1,469,264 | -284,588 | 399,851,717 |
 | 2026-12-29 22:00 UTC | 1.000123 | 1,469,264 | -284,588 | 399,851,717 |
 
-3 of these came from one server, because the other did not answer.
+3 of these came from one server, because the other gave no usable answer.
 `);
   });
 
@@ -171,7 +171,7 @@ The newest saved hour is 1 hour behind.
 | --- | --- | --- | --- | --- |
 | 2026-12-30 00:00 UTC | 1.000123 | 1,469,264 | -284,588 | 399,851,717 |
 
-1 of these came from one server, because the other did not answer.
+1 of these came from one server, because the other gave no usable answer.
 
 Not read this time. The next run tries again:
 

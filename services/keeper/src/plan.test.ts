@@ -387,10 +387,10 @@ describe("whether a run sends an email", () => {
     expect(sent(0, "temporary")).toEqual([]);
   });
 
-  it("twice a day when nobody knows how far behind it is, or nothing was ever there, and only if something is wrong", () => {
-    expect(sent(null, "none")).toEqual([]);
-    expect(sent(null, "temporary")).toEqual(morningsAndEvenings);
-    expect(sent(null, "person")).toEqual(morningsAndEvenings);
+  it("twice a day when nobody knows how far behind it is, or nothing was ever there, even if nothing else is wrong", () => {
+    for (const trouble of TROUBLES) expect(sent(null, trouble)).toEqual(morningsAndEvenings);
+    // Unless there is more to come in the next runs.
+    expect(shouldEmail(MORNING, null, "none", 1)).toBe(false);
   });
 
   it("once a day when a person is needed for an older hour while new ones come in", () => {
@@ -446,7 +446,7 @@ describe("a whole outage, from the first missed hour until all is filled in", ()
   const hourFrom = (time: string) => at(time) / HOUR_SECS;
 
   it.each([
-    ["reading", 1], ["reading", 24], ["reading", 48], ["reading", 70],
+    ["reading", 1], ["reading", 24], ["reading", 48], ["reading", 69],
     ["posting", 1], ["posting", 24], ["posting", 48], ["posting", 70],
   ] as const)("costs no hour when there is no %s for %i hours, whatever minute it starts", (what, hours) => {
     for (let minute = 0; minute < 60; minute++) expect(lost(written(at("2026-12-01 10:00") + minute * 60), hours, what)).toEqual([]);
@@ -455,14 +455,14 @@ describe("a whole outage, from the first missed hour until all is filled in", ()
   it("costs only the hours that the contract no longer takes when it is longer", () => {
     // Out for 100 hours, until 5 December at 14:10. At 14:35 the oldest hour the contract still takes is the one that closed on the 2nd at 15:00.
     expect(lost("2026-12-01 10:10", 100, "posting")).toEqual(up(hourFrom("2026-12-01 10:00"), hourFrom("2026-12-02 13:00")));
-    // Reading takes the newest hours first, so the oldest one is not reached until the third run, and then it is too late.
-    expect(lost("2026-12-01 10:10", 100, "reading")).toEqual(up(hourFrom("2026-12-01 10:00"), hourFrom("2026-12-02 14:00")));
+    // Reading takes the newest hours first, so the oldest ones are not reached until the sixth run, and then it is too late for three.
+    expect(lost("2026-12-01 10:10", 100, "reading")).toEqual(up(hourFrom("2026-12-01 10:00"), hourFrom("2026-12-02 16:00")));
   });
 });
 
 describe("catching up on three days", () => {
   /** What a few runs in a row do, when each one takes only so many hours. */
-  function runs(count: number, due: (now: number, done: Set<number>) => number[], trouble: Trouble = "none") {
+  function runs(count: number, due: (now: number, done: Set<number>) => number[]) {
     const done = new Set<number>();
     return Array.from({ length: count }, (_, i) => {
       const now = CLOSES_AT + 300 + i * 1_800;
@@ -470,22 +470,22 @@ describe("catching up on three days", () => {
       const taken = all.slice(0, MAX_HOURS_PER_RUN);
       for (const hour of taken) done.add(hour);
       const behind = hoursBehind(now, [...done])!;
-      return { now, taken: taken.length, behind, email: shouldEmail(now, behind, trouble, all.length - taken.length) };
+      return { now, taken: taken.length, behind, email: shouldEmail(now, behind, "none", all.length - taken.length) };
     });
   }
-  const reading = () => runs(5, (now, done) => hoursToRead(now, 0, done));
-  const posting = (trouble?: Trouble) => runs(5, (now, done) => hoursToPost(now, 0, ALL, done), trouble);
+  const reading = () => runs(8, (now, done) => hoursToRead(now, 0, done));
+  const posting = () => runs(8, (now, done) => hoursToPost(now, 0, ALL, done));
 
-  it("takes 24 hours in each run", () => {
-    expect(MAX_HOURS_PER_RUN).toBe(24);
-    // The next hour closes before the third run. By then the oldest one can no longer be posted, so it is not read either.
-    expect(reading().map(({ taken }) => taken)).toEqual([24, 24, 24, 0, 1]);
-    expect(posting().map(({ taken }) => taken)).toEqual([24, 24, 24, 1, 1]);
+  it("takes 12 hours in each run", () => {
+    expect(MAX_HOURS_PER_RUN).toBe(12);
+    // A new hour closes before every second run. The oldest three are too old before reading, which starts with the newest, gets to them.
+    expect(reading().map(({ taken }) => taken)).toEqual([12, 12, 12, 12, 12, 12, 1, 0]);
+    expect(posting().map(({ taken }) => taken)).toEqual([12, 12, 12, 12, 12, 12, 3, 0]);
   });
 
   it("reads the newest hour first and posts it last", () => {
-    expect(reading().map(({ behind }) => behind)).toEqual([0, 0, 0, 0, 0]);
-    expect(posting().map(({ behind }) => behind)).toEqual([48, 24, 1, 0, 0]);
+    expect(reading().map(({ behind }) => behind)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(posting().map(({ behind }) => behind)).toEqual([60, 48, 37, 25, 14, 2, 0, 0]);
   });
 
   it("sends no email while reading catches up", () => {
@@ -493,13 +493,12 @@ describe("catching up on three days", () => {
   });
 
   it("sends no email while posting catches up and nothing is wrong", () => {
-    // The first run ends 48 hours behind, which would be a reason for one at any other time.
+    // The second run ends 48 hours behind, which would be a reason for one at any other time.
     expect(posting().filter(({ email }) => email)).toEqual([]);
   });
 
   it("sends one while posting catches up and something is wrong", () => {
-    expect(posting("temporary").map(({ email }) => email)).toEqual([true, false, false, false, false]);
-    expect(posting("person").map(({ email }) => email)).toEqual([true, false, false, false, false]);
+    for (const trouble of ["temporary", "person"] as const) expect(shouldEmail(CLOSES_AT + 300, 48, trouble, 1)).toBe(true);
   });
 
   it("sends one again as soon as nothing is left to catch up on and the hours still do not come", () => {

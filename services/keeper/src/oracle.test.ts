@@ -1,8 +1,9 @@
-import { Account, Address, Contract, Keypair, Networks as Passphrases, SorobanDataBuilder, TransactionBuilder, Operation, scValToNative, xdr, type Transaction } from "@stellar/stellar-sdk";
+import { Account, Address, Contract, Keypair, Networks as Passphrases, SorobanDataBuilder, TransactionBuilder, Operation, rpc, scValToNative, xdr, type Transaction } from "@stellar/stellar-sdk";
 import { differences, type Signals } from "@sylox/recompute";
 import { Networks, extractErrorCode, riskOracleClient, type SignalSet, type Signer } from "@sylox/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Refused, riskOracle, signerFrom, type Oracle } from "./oracle.js";
+import { messageOf } from "./post.js";
 
 vi.mock("@sylox/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sylox/sdk")>()),
@@ -421,6 +422,15 @@ describe("with the real SDK", () => {
     const preparing = withKey().prepare(HOUR, SIGNALS, HASH);
     await expect(preparing).rejects.toThrow(message);
     await expect(preparing).rejects.not.toBeInstanceOf(Refused);
+    expect(server.sent).toEqual([]);
+  });
+
+  it("does not say that the keeper's account is gone when the server was only out of reach", async () => {
+    const network = new rpc.Server(NETWORK.rpcUrl);
+    vi.spyOn(network, "getLedgerEntry").mockRejectedValue(new Error("fetch failed"));
+    server.getAccount = (id) => network.getAccount(id);
+    const failure = await withKey().prepare(HOUR, SIGNALS, HASH).catch((error: unknown) => error);
+    expect(messageOf(failure)).toBe("the keeper's account could not be read");
     expect(server.sent).toEqual([]);
   });
 

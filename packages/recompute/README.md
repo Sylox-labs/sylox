@@ -26,7 +26,7 @@ That proves that the numbers come from the file. To check that the file itself i
 | `price` | The `update` events of the feed's contract. `stamp` ends the five minutes that the price is about, and `landed` is when it reached the ledger |
 | `pool` | The pool's reserves after the hour's last ledger, from its effects on Horizon |
 | `flows` | The token contract's `mint`, `burn`, `clawback` and `set_authorized` events, and the `account_flags_updated` effects of the issuer's account |
-| `supply` | Horizon's `/assets` total, taken back to the hour's last ledger with the events since then. It leaves out contract balances whose storage time has run out |
+| `supply` | Horizon's `/assets` total, taken back to the hour's last ledger with the events since then. It leaves out contract balances whose storage time has run out, so it can come out a little lower when you ask later |
 | `servers` | The public servers that gave these answers, and agreed |
 
 ## The rules

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { scValToNative, xdr } from "@stellar/stellar-sdk";
 import { HOUR_SECS, formatHour, parseHour, signalsFor, type HourFile } from "@sylox/recompute";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cursorBefore } from "./answers.js";
 import { loadConfig, type Server, type TokenSource } from "./config.js";
 import { WIPED } from "./history.js";
@@ -34,6 +34,7 @@ const MINUTE = 60;
 
 const folders: string[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
 });
 
@@ -587,8 +588,8 @@ describe("hours of a made-up testnet", () => {
     expect(file(1).supply).toBe("400013930000100");
   });
 
-  it("are read 24 at a time, newest first, when more are due", async () => {
-    const net = testnet(30);
+  it("are read 12 at a time, newest first, when more are due", async () => {
+    const net = testnet(18);
     const [older, newer] = [net.hours.slice(0, 6), net.hours.slice(6)];
     const first = await runAt(late(net), placesOf(net), []);
     expect(first.files).toEqual(filesOf(net, newer));
@@ -601,12 +602,24 @@ describe("hours of a made-up testnet", () => {
   });
 
   it.each([
-    { due: 24, left: 0 },
-    { due: 25, left: 1 },
+    { due: 12, left: 0 },
+    { due: 13, left: 1 },
   ])("leave $left for the next run when $due are due", async ({ due, left }) => {
     const net = testnet(due);
     const { report } = await runAt(late(net), placesOf(net), []);
-    expect([report.saved.length, report.left]).toEqual([24, left]);
+    expect([report.saved.length, report.left]).toEqual([12, left]);
+  });
+
+  it("all come from two servers in a full run, even if one of them takes four seconds for each answer", async () => {
+    const net = testnet(20);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const slow: Fault = (question, reply) => {
+      if (isFor(HISTORY_B, question)) vi.setSystemTime(Date.now() + 4_000);
+      return reply;
+    };
+    const { report, files } = await runAt(late(net), placesOf(net, { fault: slow }), saved(net, net.hours.slice(0, 1)));
+    expect(files).toEqual(filesOf(net, net.hours.slice(8)));
+    expect(report).toMatchObject({ missing: [], left: 7 });
   });
 
   it("are filled in wherever there is a gap", async () => {
@@ -678,11 +691,15 @@ describe("hours of a made-up testnet", () => {
       (body) => ({ _embedded: { records: body._embedded.records.map((row: any) => ({ ...row, liquidity_pool: { ...row.liquidity_pool, reserves: reserves("1.0000000", "1.0000000") } })) } }),
     );
     const wrongAndAlone: Fault = (question, reply) => (isFor(HISTORY_A, question) ? NO_ANSWER : wrong(question, reply));
+    const wrongWithOneEventServer: Fault = (question, reply) => ([EVENTS_B, EVENTS_SPARE].some((server) => isFor(server, question)) ? NO_ANSWER : wrong(question, reply));
     const at = (now: number, fault: Fault, noted: number[]) => runAt(now, placesOf(net, { fault }), saved(net, [FIRST]), noted);
 
-    const first = await at(net.closed + 5 * MINUTE, wrong, []);
-    expect(first.files).toEqual({});
-    expect(first.notes).toEqual({ [hourPath(TOKEN.folder, hour, ".disagreed")]: `${HISTORY_A.name} and ${HISTORY_B.name} disagree about the pool\n` });
+    // Also when the hour could not be saved anyway, because there is only one event server.
+    for (const fault of [wrong, wrongWithOneEventServer]) {
+      const first = await at(net.closed + 5 * MINUTE, fault, []);
+      expect(first.files).toEqual({});
+      expect(first.notes).toEqual({ [hourPath(TOKEN.folder, hour, ".disagreed")]: `${HISTORY_A.name} and ${HISTORY_B.name} disagree about the pool\n` });
+    }
 
     for (const now of [late(net), net.closed + 5 * HOUR_SECS]) {
       const later = await at(now, wrongAndAlone, [hour]);
@@ -762,6 +779,16 @@ describe("hours of a made-up testnet", () => {
     const { report, files } = await runAt(late(net), placesOf(net, { historyB: { asset: history.asset } }), []);
     expect(files).toEqual({});
     expect(report.missing).toEqual([{ hour: FIRST, why: "Not a valid saved hour: ledgers end before they begin." }]);
+  });
+
+  // After a wipe the servers do not all follow at the same moment, and the old network had far higher ledgers.
+  it("are read from the other history server while one still shows the testnet from before a wipe", async () => {
+    const net = testnet(3);
+    const old = steadyLedgers(60_000_000, net.closed - 40 * HOUR_SECS, net.closed - 30 * HOUR_SECS);
+    const places = placesOf(net, { historyB: { ledgers: old, asset: net.assetAfter(newest({ ledgers: old }).sequence) } });
+    const { report, files } = await runAt(late(net), places, []);
+    expect(files).toEqual(filesOf(net, net.hours, { history: [HISTORY_A.name] }));
+    expect(report).toMatchObject({ missing: [], behind: 0, needsPerson: [] });
   });
 
   // It says that it does not have the saved ledger, like a server of a network that started again.

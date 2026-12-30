@@ -1,8 +1,9 @@
 name: Keeper backup clock
 
-# Starts the keeper when the outside clock does not. A file of its own,
-# because GitHub switches a workflow with a schedule off, all of it, after
-# 60 days without a change in the repository.
+# Starts the keeper once an hour as well, in case the outside clock has
+# stopped. A file of its own, because GitHub switches a workflow with a
+# schedule off, all of it, after 60 days without a change in the
+# repository.
 on:
   schedule:
     - cron: "20 * * * *"

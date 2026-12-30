@@ -9,7 +9,7 @@ Reads real numbers for testnet USDC every hour, saves them, and posts them to th
 | Price and low price | [Reflector's](https://reflector.network) price feed on testnet, twelve prices an hour |
 | Sellable | The USDC/XLM pool on testnet: how much USDC it can take before its own price falls 2% |
 | Net redeemed | The USDC contract's own events: redeemed minus issued |
-| Supply | Horizon's total for the token |
+| Supply | Horizon's total for the token. It stops counting what lies in a contract when that contract's storage time runs out, so it can move a little on its own |
 | Issuer actions | The same events, for clawbacks and frozen holders, and the issuer's account |
 
 Two things to know when you read them. The price is that of USDC on the large exchanges, because the testnet token has no real market. And one account owns nearly all of the testnet pool, so "sellable" can fall to almost nothing in an hour.
@@ -18,18 +18,18 @@ Two things to know when you read them. The price is that of USDC on the large ex
 
 ## What it does when something is wrong
 
-- **Two servers have to agree.** Every reading comes from two public servers. If they differ, or something is missing, the hour is not saved and not posted. A disagreement is also noted, and from then on that hour is only saved once two servers agree.
-- **If one server is down, the other is enough**, but only from 20 minutes after the hour closed. The saved file names the servers it came from. When 24 hours in a row had no second server, somebody has to look at it.
-- **It catches up by itself.** The contract takes an hour until 72 hours after it closed, so every run also tries the hours that are still missing. After that a missing hour is given up, and the score is worked out without it.
+- **Two servers have to agree.** Every reading comes from two public servers. If they differ, or something is missing, the hour is not saved and not posted. A disagreement is also noted, and from then on that hour is only saved once two servers agree. Only prices are different: one that the feed itself never sent is not waited for. The hour is saved without it and not read again, and with fewer than 9 good prices out of 12 it is not posted.
+- **If one server is down or far too slow, the other is enough**, but only from 20 minutes after the hour closed. The saved file names the servers it came from. When 24 hours in a row had no second server, somebody has to look at it.
+- **It catches up by itself.** The contract takes an hour until 72 hours after it closed, so every run also tries the hours that are still missing, 12 at a time. After that a missing hour is given up, and the score is worked out without it.
 - **It spends little.** At most 50 XLM for one hour and 100 XLM in one run.
-- **It knows its own hours.** An hour is saved before it is posted. Every run compares all hours that the contract shows, which is ten days, with the saved files. If one has other numbers, or no file, somebody else posted it with the keeper's key, and the keeper posts nothing more. The score then goes out of date, which is better than a wrong one.
+- **It knows its own hours.** An hour is saved before it is posted. Before a run posts anything, it compares all hours that the contract shows, which is ten days, with the saved files. If one has other numbers, or no file, somebody else posted it with the keeper's key, and the keeper posts nothing more. The score then goes out of date, which is better than a wrong one.
 - **It sends a few emails, not dozens.** A run that fails makes GitHub send one, so it fails only at the times below. The page of every run on GitHub says what was read and posted, and what was not and why.
 
 | What is wrong | When an email comes |
 | --- | --- |
 | New hours do not come in | When the newest one is 4, 12, 24 and 48 hours behind, and then every day at 08:00 UTC |
 | Only a person can fix it | The same, and one more at 2 hours behind. If new hours come in all the same, every day at 08:00 UTC |
-| The contract cannot be read, or has no hour from the keeper yet | Every day at 08:00 and at 20:00 UTC |
+| There is no hour from the keeper yet, or the contract cannot be read | Every day at 08:00 and at 20:00 UTC |
 | The keeper's account holds less than 500 XLM | Every day at 08:00 UTC |
 | A run cannot start, for example without its key, or cannot save while posting is off | Every time |
 
@@ -45,7 +45,7 @@ Everybody who may push to this repository can also change what is on `keeper-dat
 
 ## Try it
 
-This reads the newest 24 hours, which takes a minute or two, and then asks the contract whether it would take the last one. It needs no key and sends nothing.
+This reads the newest 12 hours, which takes about a minute, and then asks the contract whether it would take the newest one that it does not have yet. It needs no key and sends nothing. Once the keeper posts, the contract usually has them all, and then the last command only says that nothing was sent.
 
 ```sh
 npm ci
@@ -60,7 +60,13 @@ node services/keeper/dist/main.js post --data new --trial
 - **Stop posting:** set the repository variable `KEEPER_POSTING` to `off`. Reading and saving go on. Set it to `on` to post again.
 - **Stop everything:** switch off the job at cron-job.org, and the Keeper workflow under Actions.
 - **Testnet was wiped:** this happens a few times a year. Set `KEEPER_POSTING` to `off` and deploy the contracts again. Check that Reflector's feed is still at the address in [`src/config.ts`](./src/config.ts), because an hour that was read without prices stays without them. Then move `firstHour` in the same file to the hour that just closed, which also makes the keeper read again. Switch posting on again after a few runs.
-- **The contract holds numbers that are not in our files:** something else posts with the keeper's key, such as an old copy of a program, or somebody has it. Stop that first. If the key got out, the admin takes the old account off the Staking contract with `remove_keeper` and registers a new one with `add_keeper`. The new account needs XLM, a trustline for TUSD and 5,000 TUSD, which it stakes itself. The commands are in [`deploy/deploy.sh`](../../deploy/deploy.sh). Put the account into `deployments/testnet.json` and its key into `SYLOX_KEEPER_SECRET`. Then move `firstHour` past the last wrong hour. The wrong hours count in the score for a week.
+- **The contract holds numbers that are not in our files:** something else posts with the keeper's key, such as an old copy of a program, or somebody has it. Stop that first. If the key got out, the admin takes the old account off the Staking contract:
+
+  ```sh
+  stellar contract invoke --id <Staking id from deployments/testnet.json> --source-account sylox-testnet-admin --network testnet -- remove_keeper --keeper <old account>
+  ```
+
+  Then the admin registers a new account with `add_keeper`. It needs XLM, a trustline for TUSD and 5,000 TUSD, which it stakes itself. The commands for this are in [`deploy/deploy.sh`](../../deploy/deploy.sh). Copy them one by one, and do not run the script itself. Put the account into `deployments/testnet.json` and its key into `SYLOX_KEEPER_SECRET`. Then move `firstHour` past the last wrong hour. The wrong hours count in the score for a week.
 - **An hour lost a dispute:** this costs the keeper 1,000 TUSD of its stake of 5,000, and the contract takes no more hours from it until it has staked them again. Leave that hour empty, because the score is worked out without it. If it has to be posted again by hand, move `firstHour` past it, or the keeper takes it for somebody else's.
 - **The contract says an hour was posted before, and does not show it:** somebody erased it by calling `build_hour`, which version 2 of the oracle lets anybody do. That hour is lost, and the score is worked out without it. Version 3 of the oracle does not allow it any more.
 - **The clock's GitHub token ends:** make a new one like in step 4 below before that day, and put it into the job at cron-job.org. Without it only the backup clock is left, and GitHub sends nobody an email. After more than 25 failures in a row, cron-job.org switches the job off, and then it has to be switched on again.
@@ -68,10 +74,10 @@ node services/keeper/dist/main.js post --data new --trial
 
 ## First-time setup
 
-1. **The data branch.** This makes `keeper-data` from [`data-branch`](./data-branch):
+1. **The data branch.** This makes `keeper-data` from [`data-branch`](./data-branch), in a checkout that has that folder:
 
    ```sh
-   git push origin "$(git commit-tree -m 'Start the saved hours' HEAD:services/keeper/data-branch)":refs/heads/keeper-data
+   start=$(git commit-tree -m 'Start the saved hours' HEAD:services/keeper/data-branch) && git push origin "$start":refs/heads/keeper-data
    ```
 
    Then look at the new commit on GitHub. If Vercel built anything for it, stop here: the free plan allows 100 builds a day, and one for every saved hour would use up most of them.

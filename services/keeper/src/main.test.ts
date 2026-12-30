@@ -328,7 +328,7 @@ describe("when a run fails, so that GitHub sends an email", () => {
 
   it("sends none while it catches up and nothing is wrong", async () => {
     const newest = newestAt("11:05");
-    for (let hour = newest - 71; hour <= newest; hour++) await save(hour);
+    for (let hour = newest - 59; hour <= newest; hour++) await save(hour);
     const run = await post();
     expect(run.text).toContain("The newest posted hour is 48 hours behind.");
     expect(run.text).toContain("48 newer hours are left for the next runs.");
@@ -363,11 +363,23 @@ describe("when a run fails, so that GitHub sends an email", () => {
     expect(contract.tried).toEqual([]);
   });
 
-  it("sends none while nothing was ever posted and nothing is wrong", async () => {
-    setClock("08:05");
-    const run = await post();
-    expect(run.text).toContain("No hour has been posted yet.");
-    expect(run.code).toBe(0);
+  // As after a wipe, when saving never worked since, or when the feed is no longer where the settings say.
+  it.each([
+    ["08:05", 1],
+    ["08:35", 0],
+    ["11:05", 0],
+    ["20:05", 1],
+    ["20:35", 0],
+  ])("sends one twice a day while nothing was ever posted, although no step of the run says that something is wrong (%s: %i)", async (time, code) => {
+    setClock(time);
+    const nothingSaved = await post();
+    await writeHourText(data, token.folder, newestAt(time), hourText(newestAt(time), { token, prices: 0 }));
+    const noPrices = await post();
+    expect(noPrices.text).toContain("only 0 of 12 price readings are good, and 9 are needed");
+    for (const run of [nothingSaved, noPrices]) {
+      expect(run.text).toContain("No hour has been posted yet.");
+      expect(run.code).toBe(code);
+    }
   });
 
   it.each([
@@ -493,7 +505,9 @@ describe("measure", () => {
     ["11:05", report({ behind: 1, missing: [{ hour: 499_700, why: "down" }] }), 0],
     ["08:05", report({ behind: null, missing: [{ hour: 499_700, why: "down" }] }), 1],
     ["11:05", report({ behind: null, missing: [{ hour: 499_700, why: "down" }] }), 0],
-    ["08:05", report({ behind: null }), 0],
+    ["08:05", report({ behind: null }), 1],
+    ["11:05", report({ behind: null }), 0],
+    ["08:05", report({ behind: null, left: 60 }), 0],
   ])("at %s, with %o: %i", async (time, found, code) => {
     setClock(time);
     measureToken = async () => found;

@@ -55,8 +55,10 @@ async function readEventsFromTwo(http: Http, servers: readonly Server[], token: 
 
 /** The stretch of ledgers that covers every hour read, and everything since, which the supply is worked back through. */
 function stretchOf(histories: readonly HistoryReading[]): { from: number; to: number } | null {
-  const starts = histories.flatMap((reading) => [...reading.hours.values()].map((hour) => hour.first));
-  const totals = histories.flatMap((reading) => (reading.total ? [reading.total.ledger] : []));
+  // The total of a server that gave no hour is not needed. After a wipe it can be from the old network, whose ledgers went far higher.
+  const useful = histories.filter((reading) => reading.hours.size > 0);
+  const starts = useful.flatMap((reading) => [...reading.hours.values()].map((hour) => hour.first));
+  const totals = useful.flatMap((reading) => (reading.total ? [reading.total.ledger] : []));
   return starts.length > 0 && totals.length > 0 ? { from: Math.min(...starts), to: Math.max(...totals) } : null;
 }
 

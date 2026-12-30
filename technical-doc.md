@@ -453,7 +453,7 @@ Callers treat a price or rate whose `timestamp` is older than `stale_after_epoch
 | Testnet | MVP, trials, dispute drills | Testnet itself, read by the keeper; only the price comes from outside |
 | Mainnet | Production | Mainnet data |
 
-On testnet the keeper reads testnet USDC itself: its supply, redemptions, issuer actions and pool are the testnet token's own. The price is that of USDC on the large exchanges, from Reflector's testnet feed, because the testnet token has no real market. Section 5.1 has the exact rules. Testnet USDC is used for collateral and payouts.
+On testnet the keeper reads testnet USDC itself: its supply, redemptions, issuer actions and pool are the testnet token's own. The price is that of USDC on the large exchanges, from Reflector's testnet feed, because the testnet token has no real market. Section 5.1 has the exact rules. Collateral and payouts use test tokens of our own, TUSD and in the demo DMUSD, not testnet USDC.
 
 ### 3.5 Repository and module map
 

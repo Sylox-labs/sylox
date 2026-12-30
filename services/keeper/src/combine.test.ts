@@ -264,6 +264,20 @@ describe("a server that is missing", () => {
     }
   });
 
+  it("does not hide that two servers of the other kind disagree", () => {
+    const pools = [history(H1), history(H2, { tokenReserve: 1n })];
+    const supplies = [history(H1), history(H2, {}, { ledger: NEWEST, amount: TOTAL + 1n })];
+    const prices = [events(E1), events(E2, { prices: [] })];
+    const flows = [events(E1), events(E2, { flows: [flow("issued", LAST, 1n)] })];
+    for (const now of [FIVE_PAST, CLOSES_AT + 1_200]) {
+      expect(combine({ histories: pools, events: [events(E1)], problems, now })).toEqual(theyDisagree(`${H1} and ${H2} disagree about the pool`));
+      expect(combine({ histories: pools, events: [], problems, now })).toEqual(theyDisagree(`${H1} and ${H2} disagree about the pool`));
+      expect(combine({ histories: supplies, events: [events(E1)], problems, now })).toEqual(theyDisagree(`${H1} and ${H2} disagree about the supply`));
+      expect(combine({ histories: [history(H1), silentHistory(H2)], events: prices, problems, now })).toEqual(theyDisagree(`${E1} and ${E2} disagree about the price`));
+      expect(combine({ histories: [silentHistory(H1), history(H2)], events: flows, problems, now })).toEqual(theyDisagree(`${E1} and ${E2} disagree about issuing and redeeming`));
+    }
+  });
+
   it("still gives a reason when no server named its problem", () => {
     expect(combine({ histories: [] })).toEqual(no("no history server had this hour"));
     expect(combine({ events: [] })).toEqual(no("no event server had this hour"));

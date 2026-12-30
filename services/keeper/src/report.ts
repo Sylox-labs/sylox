@@ -49,7 +49,7 @@ export function describeMeasure(name: string, report: MeasureReport): string[] {
   const lines = [`## Reading ${name}`, "", behindLine(report.behind, "saved"), ""];
   if (report.saved.length > 0) lines.push(...numbersHeader(name), ...report.saved.map(savedRow), "");
   const alone = report.saved.filter((file) => file.servers.events.length < 2 || file.servers.history.length < 2);
-  if (alone.length > 0) lines.push(`${alone.length} of these came from one server, because the other did not answer.`, "");
+  if (alone.length > 0) lines.push(`${alone.length} of these came from one server, because the other gave no usable answer.`, "");
   if (report.missing.length > 0) lines.push("Not read this time. The next run tries again:", "", ...reasons(report.missing), "");
   if (report.left > 0) lines.push(`${report.left} older ${report.left === 1 ? "hour is" : "hours are"} left for the next runs.`, "");
   lines.push(...forAPerson(report.needsPerson));

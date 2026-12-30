@@ -73,18 +73,15 @@ export function combineHour(
   });
   const [history, ...otherHistories] = withHistory;
   if (!history) return no(problems.join("; ") || "no history server had this hour");
-  if (events.length === 0) return no(problems.join("; ") || "no event server had this hour");
-  if (!oneIsEnough && (withHistory.length < 2 || events.length < 2)) {
-    const waiting = disagreed ? "two servers disagreed about it before, so one alone is not enough" : "waiting for a second server until the next run";
-    return no(`${waiting}: ${problems.join("; ")}`);
-  }
 
+  // A disagreement comes before a missing server. Otherwise nobody would note it, and a later run could believe the wrong one of the two.
   const { found } = history;
   for (const other of otherHistories) {
     const differs = (Object.keys(IN_WORDS) as (keyof HourHistory)[]).find((name) => found[name] !== other.found[name]);
     if (differs) return disagree([history.server, other.server], IN_WORDS[differs]);
   }
   if (withHistory.some(({ total }) => total.ledger < found.last)) return no("a supply figure is from before the hour closed");
+  if (events.length === 0) return no(problems.join("; ") || "no event server had this hour");
 
   const answers = events.map((reading) => ({ server: reading.server, to: reading.to, ...eventsFrom(reading, hour, found.first) }));
   const [event, ...otherEvents] = answers as [(typeof answers)[number], ...typeof answers];
@@ -96,6 +93,11 @@ export function combineHour(
 
   const supplies = withHistory.map(({ total }) => supplyAt(found.last, total, event.flows));
   if (supplies.some((supply) => supply !== supplies[0])) return disagree(withHistory.map(({ server }) => server), "the supply");
+
+  if (!oneIsEnough && (withHistory.length < 2 || events.length < 2)) {
+    const waiting = disagreed ? "two servers disagreed about it before, so one alone is not enough" : "waiting for a second server until the next run";
+    return no(`${waiting}: ${problems.join("; ")}`);
+  }
 
   const flows = event.flows.filter((flow) => flow.ledger <= found.last);
   const file: HourFile = {

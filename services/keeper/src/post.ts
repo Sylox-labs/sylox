@@ -45,8 +45,9 @@ const ALREADY_POSTED = 103;
 
 export function messageOf(error: unknown): string {
   // The SDK sometimes throws a server's answer as it came, which is not an Error.
-  if (typeof error === "object" && error !== null && "message" in error) return String(error.message);
-  return String(error);
+  const message = typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
+  // It says this whenever it cannot read the account, also when only the server was out of reach.
+  return message.startsWith("Account not found") ? "the keeper's account could not be read" : message;
 }
 
 const isSame = (a: HeldNumbers, b: HeldNumbers) => (Object.keys(b) as (keyof HeldNumbers)[]).every((name) => a[name] === b[name]);
@@ -57,14 +58,13 @@ const isSame = (a: HeldNumbers, b: HeldNumbers) => (Object.keys(b) as (keyof Hel
  * file, can only come from somebody else who has the keeper's key. After a
  * break in posting, the contract still shows the hours from before it.
  */
-async function compareWithSaved(token: TokenSource, dataDir: string, posted: ReadonlyMap<number, HeldNumbers>, trial: boolean) {
+async function compareWithSaved(token: TokenSource, dataDir: string, posted: ReadonlyMap<number, HeldNumbers>) {
   const foreign: number[] = [];
   const changed: string[] = [];
   for (const [hour, held] of [...posted].sort(([a], [b]) => a - b)) {
     if (hour < token.firstHour) continue;
     if (!(await isSaved(dataDir, token.folder, hour))) {
-      // In a trial, the folder may hold only the hours that somebody just read.
-      if (!trial) foreign.push(hour);
+      foreign.push(hour);
       continue;
     }
     const read = await readHour(dataDir, token, hour);
@@ -109,7 +109,8 @@ export async function postToken(
     return report;
   }
 
-  const { foreign, changed } = await compareWithSaved(token, dataDir, posted, options.trial);
+  // A trial posts nothing, and its folder may hold only what somebody just read. That can differ a little from what was posted.
+  const { foreign, changed } = options.trial ? { foreign: [], changed: [] } : await compareWithSaved(token, dataDir, posted);
   report.needsPerson.push(...changed);
   const behind = () => hoursBehind(clock(), [...posted.keys()].filter((hour) => hour >= token.firstHour && !foreign.includes(hour)));
   if (foreign.length > 0) {

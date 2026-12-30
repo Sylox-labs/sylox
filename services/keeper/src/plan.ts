@@ -12,10 +12,11 @@ export const WINDOW_SECS = 72 * HOUR_SECS;
 const POSTING_MARGIN_SECS = 120;
 
 /**
- * A long catch-up is spread over several runs, so that one slow server
- * cannot use up a whole run and leave nothing saved.
+ * A long catch-up is spread over several runs. For this many hours even a
+ * server that takes four seconds to answer is fast enough to be asked about
+ * every one, so that two servers check each other on all of them.
  */
-export const MAX_HOURS_PER_RUN = 24;
+export const MAX_HOURS_PER_RUN = 12;
 
 export const closesAt = (hour: number) => (hour + 1) * HOUR_SECS;
 
@@ -60,7 +61,7 @@ const EMAIL_AT_HOURS_BEHIND = [4, 12, 24, 48];
 const FIRST_EMAIL_TO_A_PERSON = 2;
 /** 08:00 UTC. */
 const DAILY_HOUR = 8;
-/** 08:00 and 20:00 UTC, for when nobody knows how far behind the newest hour is. */
+/** 08:00 and 20:00 UTC, for when there is no hour yet, or nobody knows how far behind the newest one is. */
 const TWICE_DAILY_HOURS = [DAILY_HOUR, 20];
 
 /** The outside clock starts a run in each half of an hour, and the backup clock one more. Only those of the first half may send an email. */
@@ -88,7 +89,8 @@ export type Trouble = "none" | "temporary" | "person";
 export function shouldEmail(now: number, behind: number | null, trouble: Trouble, left: number): boolean {
   // The first hours, and those of a long outage, go in over several runs.
   if (trouble === "none" && left > 0) return false;
-  if (behind === null) return trouble !== "none" && isFirstRunAt(now, TWICE_DAILY_HOURS);
+  // Without any hour something is wrong even if no step says so. The first good run ends this.
+  if (behind === null) return isFirstRunAt(now, TWICE_DAILY_HOURS);
   // New hours do come in, so this is about an older one, or about a server.
   if (behind < FIRST_EMAIL_TO_A_PERSON) return trouble === "person" && isDailyRun(now);
   if (behind > EMAIL_AT_HOURS_BEHIND.at(-1)!) return isDailyRun(now);

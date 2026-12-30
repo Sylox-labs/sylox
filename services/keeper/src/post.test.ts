@@ -222,23 +222,23 @@ describe("which hours are posted", () => {
 });
 
 describe("catching up", () => {
-  it("posts 72 hours over three runs, oldest first and each one once", async () => {
-    await save(...range(NEWEST - 71, NEWEST));
+  it("posts 36 hours over three runs, oldest first and each one once", async () => {
+    await save(...range(NEWEST - 35, NEWEST));
 
     const first = await run();
-    expect(hoursIn(first)).toEqual(range(NEWEST - 71, NEWEST - 48));
-    expect(first).toMatchObject({ behind: 48, left: 48 });
+    expect(hoursIn(first)).toEqual(range(NEWEST - 35, NEWEST - 24));
+    expect(first).toMatchObject({ behind: 24, left: 24 });
 
     contract.now += HALF_HOUR;
     const second = await run();
-    expect(hoursIn(second)).toEqual(range(NEWEST - 47, NEWEST - 24));
-    expect(second).toMatchObject({ behind: 24, left: 24 });
+    expect(hoursIn(second)).toEqual(range(NEWEST - 23, NEWEST - 12));
+    expect(second).toMatchObject({ behind: 12, left: 12 });
 
     // An hour later one more hour has closed and was saved.
     contract.now += HALF_HOUR;
     await save(NEWEST + 1);
     const third = await run();
-    expect(hoursIn(third)).toEqual(range(NEWEST - 23, NEWEST));
+    expect(hoursIn(third)).toEqual(range(NEWEST - 11, NEWEST));
     expect(third).toMatchObject({ behind: 1, left: 1 });
 
     contract.now += HALF_HOUR;
@@ -246,15 +246,15 @@ describe("catching up", () => {
     expect(hoursIn(fourth)).toEqual([NEWEST + 1]);
     expect(fourth).toMatchObject({ behind: 0, left: 0 });
 
-    expect(contract.sent).toEqual(range(NEWEST - 71, NEWEST + 1));
+    expect(contract.sent).toEqual(range(NEWEST - 35, NEWEST + 1));
     for (const report of [first, second, third, fourth]) {
       expect(report).toMatchObject({ withoutNumbers: [], problem: null, needsPerson: [] });
     }
   });
 
   it("ends with the same numbers when the newest hours were saved first", async () => {
-    const all = range(NEWEST - 71, NEWEST);
-    for (const part of [range(NEWEST - 23, NEWEST), range(NEWEST - 47, NEWEST - 24), range(NEWEST - 71, NEWEST - 48)]) {
+    const all = range(NEWEST - 35, NEWEST);
+    for (const part of [range(NEWEST - 11, NEWEST), range(NEWEST - 23, NEWEST - 12), range(NEWEST - 35, NEWEST - 24)]) {
       await save(...part);
       const report = await run();
       // Within one run the oldest still goes first.
@@ -308,19 +308,19 @@ describe("catching up", () => {
     expect(both).toEqual(holdings());
   });
 
-  // A run posts 24 hours at most. Hours without numbers must not count toward that, or a bad day would hold up the next three.
-  it("still posts the newest hours after a day without prices", async () => {
-    for (const hour of range(NEWEST - 25, NEWEST - 2)) await saveText(hour, hourText(hour, { prices: 0 }));
+  // A run posts 12 hours at most. Hours without numbers must not count toward that, or a bad half day would hold up the next three days.
+  it("still posts the newest hours after half a day without prices", async () => {
+    for (const hour of range(NEWEST - 13, NEWEST - 2)) await saveText(hour, hourText(hour, { prices: 0 }));
     await save(NEWEST - 1, NEWEST);
     expect(hoursIn(await run())).toEqual([NEWEST - 1, NEWEST]);
   });
 
   it("posts the newest hours when fewer hours than one run can take have no numbers", async () => {
-    for (const hour of range(NEWEST - 23, NEWEST - 1)) await saveText(hour, hourText(hour, { prices: 0 }));
+    for (const hour of range(NEWEST - 11, NEWEST - 1)) await saveText(hour, hourText(hour, { prices: 0 }));
     await save(NEWEST);
     const report = await run();
     expect(hoursIn(report)).toEqual([NEWEST]);
-    expect(report.withoutNumbers).toHaveLength(23);
+    expect(report.withoutNumbers).toHaveLength(11);
   });
 });
 
@@ -441,11 +441,15 @@ describe("numbers in the contract that are not ours", () => {
     expect(await run()).toEqual({ ...NOTHING, behind: 5, needsPerson: [warning(`hour ${NEWEST}`)] });
   });
 
-  it("stop a trial as well", async () => {
+  // Somebody who tries the keeper reads hours again that it posted before. Their supply can come out a little lower, because the
+  // servers stop counting what lies in a contract that nobody used for long.
+  it("are not looked for in a trial, which posts nothing", async () => {
     await save(NEWEST - 1, NEWEST);
-    posted(NEWEST - 1, { supply: 1n });
-    expect(await run({ trial: true })).toEqual({ ...NOTHING, posting: false, needsPerson: [warning(`hour ${NEWEST - 1}`)] });
-    expect(contract.tried).toEqual([]);
+    posted(NEWEST - 1, { supply: numbersOf(hourText(NEWEST - 1), null).supply + 1_000_000n });
+    expect(await run({ trial: true })).toEqual({ ...NOTHING, posting: false, trial: { hour: NEWEST, maxFee: 3_000_000n }, behind: 1 });
+    // Posting for real stops.
+    expect((await run()).needsPerson).toEqual([warning(`hour ${NEWEST - 1}`)]);
+    expect(contract.sent).toEqual([]);
   });
 
   it("are also those for an hour that our file gives no numbers for", async () => {
@@ -920,13 +924,13 @@ describe("a trial", () => {
   });
 
   it("works with a folder that holds only the hours somebody just read", async () => {
-    // The first command under "Try it" in the README gives the newest 24, and the contract shows ten days.
+    // The first command under "Try it" in the README gives the newest 12, and the contract shows ten days.
     await alreadyPosted(...range(NEWEST - 30, NEWEST - 1));
     await rm(join(dir, TOKEN.folder), { recursive: true });
-    await save(...range(NEWEST - 23, NEWEST));
+    await save(...range(NEWEST - 11, NEWEST));
     expect(await trial()).toMatchObject({ trial: { hour: NEWEST }, behind: 1, problem: null, needsPerson: [] });
     // With the same files, posting for real would stop.
-    expect((await run()).needsPerson).toEqual([expect.stringContaining(`holds numbers for 7 hours, up to hour ${NEWEST - 24} that are not in our files`)]);
+    expect((await run()).needsPerson).toEqual([expect.stringContaining(`holds numbers for 19 hours, up to hour ${NEWEST - 12} that are not in our files`)]);
   });
 
   it("has nothing to ask when nothing is due", async () => {
@@ -1124,6 +1128,7 @@ describe("messageOf", () => {
   it.each([
     [new Error("plain"), "plain"],
     [{ code: -32603, message: "from a server" }, "from a server"],
+    [new Error("Account not found: GABC"), "the keeper's account could not be read"],
     [{ message: 7 }, "7"],
     ["a text", "a text"],
     [42, "42"],
