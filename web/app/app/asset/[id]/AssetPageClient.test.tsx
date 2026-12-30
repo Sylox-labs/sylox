@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { AssetPageClient } from "./AssetPageClient";
 import { WalletProvider } from "@/lib/wallet/WalletContext";
 import { RISK_BANDS } from "@sylox/ui/risk-bands";
-import type { AssetPageData, AssetHeader, PegHistoryPoint } from "@/lib/asset-data";
+import { hourStart, type AssetPageData, type AssetHeader, type PegHistoryPoint } from "@/lib/asset-data";
 
 function renderAssetPage(asset: string) {
   return render(
@@ -49,13 +49,21 @@ function okData(overrides: Partial<AssetPageData> = {}): AssetPageData {
     live: { status: "ok", value: { status: "none" } },
     pegHistory: { status: "ok", value: [] },
     failureDefinitions: { status: "ok", value: [] },
-    coverGate: { status: "ok", value: { gate: "Clear", label: "Cover can be sold." } },
+    coverGate: {
+      status: "ok",
+      value: { gate: "Clear", label: "Nothing pauses cover for this asset. Cover is not on sale yet." },
+    },
     activeEventCount: { status: "ok", value: { count: 0, eventIds: [] } },
     ...overrides,
   };
 }
 
 describe("AssetPageClient", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
   it("always shows the testnet banner", async () => {
     fetchAssetPageData.mockResolvedValue(okData());
     renderAssetPage(baseHeader.asset);
@@ -220,12 +228,45 @@ describe("AssetPageClient", () => {
     expect(await screen.findByText("0.9998")).toBeInTheDocument();
   });
 
-  it("shows 'no confirmed value yet' instead of a fake number", async () => {
+  it.each([
+    ["without the year during that year", "2026-12-30T12:00:00Z", "Dec 25"],
+    ["with the year once a new one has begun", "2027-01-02T12:00:00Z", "Dec 25, 2026"],
+  ])("names the confirmed hour by its start in UTC, %s, and the chart writes the same day", async (_, now, day) => {
+    // A visitor whose own clock is hours behind UTC, where 02:00 UTC is
+    // still the evening before. CI itself runs in UTC and would not notice.
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    vi.setSystemTime(new Date(now));
+    const epoch = BigInt(499_490); // 25 December 2026, 02:00 to 03:00 UTC.
+    fetchAssetPageData.mockResolvedValue(
+      okData({
+        confirmed: {
+          status: "ok",
+          value: { confirmed: { epoch, pegRatio: 0.9998, score: 12, band: normalBand }, latestPending: null },
+        },
+        pegHistory: {
+          status: "ok",
+          value: [
+            { timestamp: hourStart(epoch), epoch, state: "Final", pegRatio: 0.9998, tracked: true, provisionalSubCoverage: null },
+          ],
+        },
+      }),
+    );
+    renderAssetPage(baseHeader.asset);
+
+    expect(
+      await screen.findByText(`The hourly value, settled. Hour from ${day}, 02:00 UTC.`),
+    ).toBeInTheDocument();
+    // With a single hour, the chart's first and last date are both that hour.
+    expect(screen.getAllByText(day)).toHaveLength(2);
+  });
+
+  it("shows 'no confirmed value yet' instead of a fake number, and names no hour", async () => {
     fetchAssetPageData.mockResolvedValue(
       okData({ confirmed: { status: "ok", value: { confirmed: null, latestPending: null } } }),
     );
     renderAssetPage(baseHeader.asset);
     expect(await screen.findByText(/no confirmed value yet/i)).toBeInTheDocument();
+    expect(screen.getByText("The hourly value, settled.")).toBeInTheDocument();
   });
 
   it("shows the latest pending hour separately, with its real challenge deadline", async () => {
@@ -246,16 +287,17 @@ describe("AssetPageClient", () => {
     );
     renderAssetPage(baseHeader.asset);
 
-    expect(await screen.findByText(/latest hour: 0\.9910 peg/i)).toBeInTheDocument();
-    expect(screen.getByText(/can still be challenged until 14:30 utc/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Newest hour, from Jan 5, 1970, 04:00 UTC: 0.9910 peg. Can be challenged until 14:30 UTC."),
+    ).toBeInTheDocument();
   });
 
-  it("shows a 'still posting' note instead of a challenge deadline when pendingUntil is null (the hour's own sub-epochs aren't fully decided yet)", async () => {
+  it("says the newest hour is not settled, and gives no challenge deadline, when pendingUntil is null (not all of the hour's sub-epochs are decided)", async () => {
     // Regression for "can still be challenged until NaN:NaN UTC":
     // asset-data.ts's fetchConfirmed now maps the contract's
     // HOUR_PENDING_SENTINEL to pendingUntil: null rather than a raw
     // bigint a date formatter would overflow on. This asserts the UI
-    // side never calls formatChallengeDeadline for that case and never
+    // side never shows a challenge deadline for that case and never
     // renders "NaN" anywhere.
     fetchAssetPageData.mockResolvedValue(
       okData({
@@ -275,19 +317,19 @@ describe("AssetPageClient", () => {
     renderAssetPage(baseHeader.asset);
 
     expect(
-      await screen.findByText(/latest hour: 0\.9910 peg, provisional while its sub-epochs are still posting\./i),
+      await screen.findByText("Newest hour, from Jan 5, 1970, 04:00 UTC: 0.9910 peg. Not settled yet."),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/can still be challenged until/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/challenged until/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/NaN/i)).not.toBeInTheDocument();
   });
 
-  it("shows 'No live update yet' when live() resolves to None", async () => {
+  it("says only that the last 2 hours had no five-minute update when there is no live value, which also holds for a token that never had one", async () => {
     fetchAssetPageData.mockResolvedValue(okData());
     renderAssetPage(baseHeader.asset);
-    expect(await screen.findByText(/no live update yet/i)).toBeInTheDocument();
+    expect(await screen.findByText("No five-minute update in the last 2 hours.")).toBeInTheDocument();
   });
 
-  it("shows the sub-epoch, peg ratio, slot state, and age when live() resolves to Some", async () => {
+  it.each(["Pending", "Disputed"] as const)("shows the sub-epoch, peg ratio, slot state, and age of a %s live value", async (slotState) => {
     const postedAt = Math.floor(Date.now() / 1000) - 120; // 2 minutes ago
     fetchAssetPageData.mockResolvedValue(
       okData({
@@ -297,7 +339,7 @@ describe("AssetPageClient", () => {
             status: "value",
             subEpoch: { hour: BigInt(497606), sub: 7 },
             pegRatio: 0.9995,
-            slotState: "Pending",
+            slotState,
             postedAt,
           },
         },
@@ -305,10 +347,10 @@ describe("AssetPageClient", () => {
     );
     renderAssetPage(baseHeader.asset);
 
-    expect(await screen.findByText("Live (challengeable)")).toBeInTheDocument();
+    expect(await screen.findByText("Live")).toBeInTheDocument();
     expect(screen.getByText("0.9995")).toBeInTheDocument();
     expect(screen.getByText(/hour 497606, sub-epoch 7/i)).toBeInTheDocument();
-    expect(screen.getByText(/pending/i)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(slotState))).toBeInTheDocument();
     expect(screen.getByText(/2 min ago/i)).toBeInTheDocument();
   });
 
@@ -350,12 +392,12 @@ describe("AssetPageClient", () => {
       okData({
         coverGate: {
           status: "ok",
-          value: { gate: "Stale", label: "Sales paused: not enough price history yet." },
+          value: { gate: "Stale", label: "Sales paused: there is no up-to-date score." },
         },
       }),
     );
     renderAssetPage(baseHeader.asset);
-    expect(await screen.findByText(/sales paused: not enough price history yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/sales paused: there is no up-to-date score/i)).toBeInTheDocument();
   });
 
   it("shows sales paused for distress even when cover_gate alone would be Clear", async () => {

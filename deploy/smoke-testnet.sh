@@ -3,6 +3,11 @@
 # describes. Every check prints PASS or FAIL; exits non-zero if any
 # check fails.
 #
+# It posts nothing: every call is a read except the last, which the
+# oracle must reject. So it can run at any time, also right after a
+# deployment, when the check on posted hours fails because there are
+# none yet.
+#
 # Usage: deploy/smoke-testnet.sh
 
 set -uo pipefail
@@ -24,28 +29,6 @@ TUSD_ID="$(jq -r '.tusd.contract_id' "$RECORD")"
 ADMIN_ADDR="$(jq -r '.identities.admin' "$RECORD")"
 KEEPER_ADDR="$(jq -r '.identities.keeper' "$RECORD")"
 ASSET_ID="$(jq -r '.tracked_asset.contract_id' "$RECORD")"
-
-# Order matters (deploy/README.md): deploy/post-demo-signals.sh must
-# run BEFORE this script, never after. Review finding (this session):
-# the write check further below posts one epoch as a side effect when
-# the asset has no history yet, which would otherwise become the
-# asset's first-ever post. `FirstEpoch` is set once, from whichever
-# epoch is posted first (storage::set_first_epoch_if_unset), and never
-# moves after that; score()'s own 7 day history requirement counts
-# forward from it (Section 6.5). Running this script first would
-# silently anchor that 7 day clock to whatever the newest epoch
-# happened to be at THIS moment, not to the oldest epoch the backfill
-# is about to post, needlessly delaying when the asset starts scoring.
-# Refuse outright rather than let that happen again.
-first_epoch="$(stellar contract invoke --id "$RO_ID" --source-account "$ADMIN_ADDR" --network testnet --send=no -- first_epoch --asset "$ASSET_ID" 2>&1)"
-if [[ "$first_epoch" != [0-9]* ]]; then
-  echo "FATAL: $ASSET_ID has no posting history yet (first_epoch: $first_epoch)." >&2
-  echo "Run deploy/post-demo-signals.sh testnet BEFORE this script, never after:" >&2
-  echo "this script's own write check would otherwise become the asset's first" >&2
-  echo "post and anchor its 7 day scoring clock to the wrong epoch. See" >&2
-  echo "deploy/README.md." >&2
-  exit 1
-fi
 
 FAILED=0
 pass() { echo "PASS: $1"; }
@@ -94,13 +77,6 @@ else
   fail "RiskOracle.assets() does not include $ASSET_ID: $out"
 fi
 
-out="$(invoke_view "$RO_ID" newest_epoch --asset "$ASSET_ID")"
-if [[ "$out" =~ ^[0-9]+$ ]]; then
-  pass "RiskOracle.newest_epoch(asset) is Some ($out)"
-else
-  fail "RiskOracle.newest_epoch(asset) is not a number ($out), expected Some; run deploy/post-demo-signals.sh testnet first or check the contract is live"
-fi
-
 out="$(invoke_view "$ER_ID" current_version --asset "$ASSET_ID" --kind '"Depeg"')"
 if [[ "$out" == "1" ]]; then
   pass "EventRegistry.current_version(asset, Depeg) == 1"
@@ -122,94 +98,34 @@ else
   fail "EventRegistry.active_event_count(asset) == $out, expected 0"
 fi
 
-# -- Write: post one not-yet-posted epoch via the hourly path, confirm
-#    it reads back --
-#
-# "Post one fresh epoch and confirm it appears as the newest epoch" is
-# straightforward only when the tracked asset isn't already caught up
-# to the current hour. Right after deploy/post-demo-signals.sh, it
-# usually is: the freshest closed epoch is already posted, and the
-# next NEW one won't close for up to an hour, which would make this
-# smoke test impractically slow to wait for. So: if there's a
-# genuinely fresh (newer than newest_epoch, already closed) epoch
-# available, post that one and confirm it becomes the newest, exactly
-# as asked. Otherwise, scan backward for an epoch the HOURLY path can
-# actually still accept.
-#
-# Review finding (this session): `signals(asset, epoch)` returning
-# `null` is NOT the same thing as "the hourly path can post this
-# epoch." Since v1.5 (Section 5.9), an hour whose sub-epochs were
-# posted through post_sub_signals never writes RiskOracle's own
-# Signals(asset, epoch) key at all (that only happens once build_hour
-# rolls the hour up) — signals() legitimately reads null for an hour
-# that is nonetheless already closed to the hourly path
-# (HourPostedVia::SubEpoch), which post_signals's own mutual-exclusion
-# guard rejects with HourAlreadyPosted (#115). Scanning by `signals()
-# == null` alone picked exactly such an hour and failed here. Instead,
-# ATTEMPT the hourly post on each candidate and treat
-# EpochAlreadyPosted (#103) / HourAlreadyPosted (#115) as "try an
-# older candidate," the only check that reflects post_signals's own
-# real acceptance rule.
+# -- Posted hours --
 
 EPOCH_SECS=3600
-current_newest="$(invoke_view "$RO_ID" newest_epoch --asset "$ASSET_ID")"
-NOW="$(date +%s)"
-freshest_closed=$(( NOW / EPOCH_SECS - 1 ))
 
-try_post_hourly() {
-  local epoch="$1"
-  local inputs_json inputs_hash signal_set
-  inputs_json=$(jq -nc --arg epoch "$epoch" '{epoch: ($epoch|tonumber), smoke_test: true}')
-  inputs_hash="$(printf '%s' "$inputs_json" | shasum -a 256 | cut -d' ' -f1)"
-  signal_set="{\"epoch\":$epoch,\"posted_at\":0,\"peg_ratio\":\"10000000\",\"peg_ratio_p10\":\"9990000\",\"liquidity_2pct\":\"500000000000\",\"redemption_net\":\"0\",\"supply\":\"10000000000000\",\"supply_change_bps\":0,\"issuer_actions\":{\"clawbacks\":0,\"clawback_amount\":\"0\",\"auth_revocations\":0,\"flag_changes\":0},\"endpoint\":\"Unknown\",\"inputs_hash\":\"$inputs_hash\",\"poster\":\"$KEEPER_ADDR\"}"
-  "$STELLAR_BIN" contract invoke --id "$RO_ID" --source-account sylox-testnet-keeper --network testnet -- \
-    post_signals --keeper "$KEEPER_ADDR" --asset "$ASSET_ID" --s "$signal_set" 2>&1
+# The oracle calls a score stale once its newest final hour is more than
+# this many hours back (SCORE_STALE_AFTER_EPOCHS in
+# contracts/risk-oracle/src/lib.rs). No final hour is newer than the
+# newest posted one, so a failure here means a stale score. A pass does
+# not prove a fresh one.
+MAX_HOURS_BEHIND=5
+
+# An hour posted in five minute steps can be the newest one while it is
+# still open, one ahead of the last closed hour. That counts as 0.
+hours_behind() {
+  local newest="$1" now="$2"
+  local behind=$(( now / EPOCH_SECS - 1 - newest ))
+  echo $(( behind > 0 ? behind : 0 ))
 }
-is_already_posted_error() {
-  [[ "$1" == *"Error(Contract, #103)"* || "$1" == *"Error(Contract, #115)"* ]]
-}
 
-FRESH_EPOCH=""
-EXPECT_NEWEST=0
-POST_OUT=""
-if [[ ! "$current_newest" =~ ^[0-9]+$ || "$current_newest" -lt "$freshest_closed" ]]; then
-  if POST_OUT="$(try_post_hourly "$freshest_closed")"; then
-    FRESH_EPOCH="$freshest_closed"
-    EXPECT_NEWEST=1
-  elif ! is_already_posted_error "$POST_OUT"; then
-    fail "post_signals for epoch $freshest_closed failed: $POST_OUT"
-  fi
-fi
-if [[ -z "$FRESH_EPOCH" && "$FAILED" -eq 0 ]]; then
-  for (( candidate = freshest_closed; candidate > freshest_closed - 72; candidate-- )); do
-    if POST_OUT="$(try_post_hourly "$candidate")"; then
-      FRESH_EPOCH="$candidate"
-      break
-    elif ! is_already_posted_error "$POST_OUT"; then
-      fail "post_signals for epoch $candidate failed: $POST_OUT"
-      break
-    fi
-    # EpochAlreadyPosted/HourAlreadyPosted: try an older candidate.
-  done
-fi
-
-if [[ -z "$FRESH_EPOCH" && "$FAILED" -eq 0 ]]; then
-  fail "every epoch in the last 72h already rejects the hourly path (EpochAlreadyPosted/HourAlreadyPosted); cannot find one to test a write with"
-elif [[ -n "$FRESH_EPOCH" ]]; then
-  if (( EXPECT_NEWEST )); then
-    out="$(invoke_view "$RO_ID" newest_epoch --asset "$ASSET_ID")"
-    if [[ "$out" == "$FRESH_EPOCH" ]]; then
-      pass "a freshly posted epoch ($FRESH_EPOCH) appears as newest_epoch"
-    else
-      fail "posted epoch $FRESH_EPOCH but newest_epoch reports $out"
-    fi
+newest="$(invoke_view "$RO_ID" newest_epoch --asset "$ASSET_ID")"
+if [[ ! "$newest" =~ ^[0-9]+$ ]]; then
+  fail "found no posted hour for the tracked asset (newest_epoch answered: $newest)"
+else
+  behind="$(hours_behind "$newest" "$(date +%s)")"
+  if (( behind > MAX_HOURS_BEHIND )); then
+    fail "the newest posted hour ($newest) is $behind hours behind the last closed hour (limit $MAX_HOURS_BEHIND): nothing newer has been posted, so the score is stale"
   else
-    out="$(invoke_view "$RO_ID" signals --asset "$ASSET_ID" --epoch "$FRESH_EPOCH")"
-    if [[ "$out" == *"\"epoch\":$FRESH_EPOCH"* ]]; then
-      pass "a freshly posted epoch ($FRESH_EPOCH, a backfilled gap since the asset was already caught up to now) reads back correctly"
-    else
-      fail "posted epoch $FRESH_EPOCH but signals(asset, $FRESH_EPOCH) does not reflect it: $out"
-    fi
+    pass "the newest posted hour ($newest) is $behind hour(s) behind the last closed hour (limit $MAX_HOURS_BEHIND)"
   fi
 fi
 

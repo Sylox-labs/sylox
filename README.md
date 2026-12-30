@@ -235,7 +235,7 @@ For the full picture, including architecture, state machine and call sequence di
 | Lending example (`contracts/lending-reference`) | Implemented and tested; reference code to copy, not deployed |
 | Web app (`web/app`) | Live on testnet: asset explorer, asset pages, events list, event page with Checkpoint and Finalize actions. Markets, positions and faucet screens are not built yet |
 | Landing site and docs site | Live at [sylox.xyz](https://sylox.xyz) and [docs.sylox.xyz](https://docs.sylox.xyz/docs) |
-| Keeper, reporter node, indexer, API services | Not built yet; testnet uses a scripted demo poster in their place |
+| Keeper, reporter node, indexer, API services | Not built yet; until the keeper runs, nothing posts new numbers on testnet |
 | WithdrawalHalt (Tier 2) | Planned next, after the keeper and reporter nodes |
 | Insolvency (Tier 3), MintWithoutBacking | Later build phase |
 
@@ -268,7 +268,7 @@ web/                       npm workspace for the JS/TS side
   landing/                 marketing site (Next.js, static export)
   docs/                    documentation site (Fumadocs)
   shared/ui/               design system shared by app and landing
-deploy/                    testnet deploy, demo signal posting, smoke tests
+deploy/                    testnet deploy, demo asset, smoke tests
 deployments/               live contract ids and Wasm hashes per network
 docs/                      design notes, ADRs, event write-ups
 tests/                     integration, scenario and property test suites
@@ -302,13 +302,14 @@ See [`web/README.md`](./web/README.md) and [`web/app/README.md`](./web/app/READM
 
 ## Testnet deployment
 
-A live deployment of the four contracts that were first to merge (`RiskOracle`, `Staking`, `Treasury`, `EventRegistry`) runs on Stellar testnet, wired to each other, with one real asset registered; its score appears once 7 days of history exist. Two testnet-only stand-ins are used, and both are replaced as the real contracts land:
+A live deployment of the four contracts that were first to merge (`RiskOracle`, `Staking`, `Treasury`, `EventRegistry`) runs on Stellar testnet, wired to each other, with one real asset registered. Two testnet-only stand-ins are used, and both are replaced as the real contracts land:
 
 - **The admin key stands in for Governor.** A dedicated, funded testnet identity (`sylox-testnet-admin`) is passed wherever a contract expects a `governor` address. It holds no real value.
 - **TUSD is test-only collateral, not real money.** An active keeper needs a bond the Circle testnet USDC faucet can't supply at the needed scale, so testnet uses a self-issued asset, "TUSD". It is never called USDC anywhere in this deployment; the asset Sylox actually tracks and scores is separate, real Circle testnet USDC.
-- **Demo signals are synthetic.** Until a keeper service exists (issues [#20](https://github.com/Sylox-labs/sylox/issues/20) and [#24](https://github.com/Sylox-labs/sylox/issues/24)), `deploy/post-demo-signals.sh` posts invented, plausible-looking data. Treat every score and band from this deployment as a demonstration.
 
-Requires the `stellar` CLI version pinned in `.github/workflows/ci.yml` (`STELLAR_CLI_VERSION`) and `jq`. Run in this order (see [`deploy/README.md`](./deploy/README.md) for why the order matters):
+**The USDC numbers are made up.** Every USDC number on the shared testnet deployment, up to and including the hour that starts at 25 December 2026, 02:00 UTC, is invented sample data. Nothing posts to it at the moment. A program that posts real testnet numbers is planned ([#24](https://github.com/Sylox-labs/sylox/issues/24)). Treat every score and band from this deployment as a demonstration.
+
+Requires the `stellar` CLI version pinned in `.github/workflows/ci.yml` (`STELLAR_CLI_VERSION`) and `jq`. Run in this order (see [`deploy/README.md`](./deploy/README.md) for the details):
 
 ```sh
 # 1. Deploy all four contracts, issue TUSD, register the tracked asset,
@@ -317,14 +318,11 @@ Requires the `stellar` CLI version pinned in `.github/workflows/ci.yml` (`STELLA
 #    deployment only run it as part of a planned redeploy.
 deploy/deploy.sh testnet
 
-# 2. Post synthetic demo signals for the last 24 closed epochs (or pass a
-#    different count), so RiskOracle has something to score.
-deploy/post-demo-signals.sh testnet [epochs]
-
-# 3. Verify the deployment: every contract responds, the keeper is active,
-#    the reward bucket is funded, the tracked asset is registered, a fresh
-#    signal posts and reads back, and a non-admin call to a governor-gated
-#    function is rejected.
+# 2. Check the deployment: every contract responds, the keeper is active,
+#    the reward bucket is funded, the tracked asset is registered, its
+#    newest posted hour is recent, and a non-admin call to a governor-gated
+#    function is rejected. It posts nothing, so the check on the newest hour
+#    fails until something else posts one.
 deploy/smoke-testnet.sh
 ```
 

@@ -1,25 +1,19 @@
 #!/usr/bin/env bash
-# Stopgap for issue #28: the RiskOracle, EventRegistry, Treasury and
-# Staking contracts LIVE on testnet never call extend_ttl on their own
-# current-state storage, so every persistent/instance entry they write
-# quietly ages toward expiry with nothing refreshing it. The real fix
-# is now in this repository's contract code (fix/ttl-policy): every
-# state-changing call extends the instance, and every persistent write
-# extends that entry, with sylox_types::ttl's shared constants. The
-# live contracts only get it once each is upgraded to that code
-# through upgrade() (#12), not a redeploy. Until every live contract
-# runs it, this script keeps buying time by extending from outside, as
-# a scheduled read-then-extend pass. Keep this script and its call
-# site in deploy/post-demo-signals.sh until then; remove both once
-# every live contract has been upgraded to code with the fix.
+# Renews the testnet contracts' storage from outside. Each contract
+# renews its own instance on every state-changing call, and every entry
+# it writes (issue #28, technical-doc.md Section 15.2). This is for what
+# gets no such call or write for weeks: that still ages toward expiry.
 #
-# Run by deploy/post-demo-signals.sh testnet --live, once per --live
-# pass (every 5 minutes), AFTER posting. One getLedgerEntries call
-# reads every tracked entry's current liveUntilLedgerSeq; only entries
-# with less than EXTEND_THRESHOLD_LEDGERS (14 days) of TTL left are
-# extended, to EXTEND_TARGET_LEDGERS (30 days) via `stellar contract
-# extend`. Most runs extend nothing: TTL only needs refreshing once
-# every couple of weeks per entry, not every 5 minutes.
+# Run it by hand; nothing runs it on a schedule. One getLedgerEntries
+# call reads every tracked entry's current liveUntilLedgerSeq; only
+# entries with less than EXTEND_THRESHOLD_LEDGERS (14 days) of TTL left
+# are extended, to EXTEND_TARGET_LEDGERS (30 days) via `stellar contract
+# extend`. So every tracked entry has at least 14 days left after a run,
+# and the next run is due within that time.
+#
+# An entry that has already run out cannot be extended, only restored
+# with `stellar contract restore`. The script extends the rest, names
+# that one and fails.
 #
 # Entry scope (current-state keys only, never historical/per-epoch
 # ones - see the PR description for the full list grouped by contract
@@ -27,16 +21,13 @@
 # out on its own and is individually restorable later if something
 # rare (a dispute, an audit) ever needs it again; that is an
 # acceptable cost here, not a live-read outage, so this script never
-# enumerates them. On the live contracts the margin backing that call
-# is thin: a fresh history entry starts with about 7 days of TTL, and
-# the longest a live call needs one is the 2h dispute window plus the
-# 6 day ruling window (SIGNAL_DISPUTE_RULING_SECS = 518,400s) - about
-# 22 hours of slack. The contract code now extends every write-once
-# history key to 10 days on write (technical-doc.md Section 15.2); the
-# live contracts get that through upgrade(). This script does not
-# change the margin, and stays until then.
+# enumerates them. The contracts keep each one for 10 days from its
+# write (technical-doc.md Section 15.2), longer than the 2h dispute
+# window plus the 6 day ruling window (SIGNAL_DISPUTE_RULING_SECS =
+# 518,400s) a live call can need it for.
 #
 # Usage: deploy/extend-ttl.sh testnet
+# Needs bash 4 or newer (macOS ships 3.2), the stellar CLI, jq and curl.
 #
 # Demo asset records: every deployments/testnet-demo-asset*.json file
 # (DEMOUSD's own testnet-demo-asset.json, plus any
@@ -83,10 +74,8 @@ DEMO_RECORD="$REPO_ROOT/deployments/testnet-demo-asset.json"   # DEMOUSD's own r
 mapfile -t DEMO_RECORD_FILES < <(find "$REPO_ROOT/deployments" -maxdepth 1 -name "testnet-demo-asset*.json" | sort)
 
 STELLAR_BIN="${STELLAR_CLI_BIN:-stellar}"
-# The same identity name post-demo-signals.sh and live-poster-
-# entrypoint.sh already use; its secret key is imported there before
-# this script ever runs, so it exists in this container's own
-# keystore by the time extend-ttl.sh is called. KEEPER_ADDR below is
+# Signs and pays for every extension, so its key must be in the local
+# `stellar keys` store of whoever runs this. KEEPER_ADDR below is
 # its ADDRESS, used only for simulate-only reads and for building
 # keys, never for a real signed call (stellar contract extend needs a
 # named identity with an actual key, confirmed against the real CLI:
@@ -173,9 +162,8 @@ ledger_to_date() {
 
 # Ledgers to days, one decimal place, for the skip log below - plain
 # days read far easier at a glance than a raw ledger count. Pure bash
-# integer arithmetic (tenths of a day), not `bc`: the live-poster image
-# (deploy/Dockerfile.live-poster) never installs it, and this script
-# has to run there for real.
+# integer arithmetic (tenths of a day), not `bc`, which is one more
+# thing to install.
 ledgers_to_days() {
   local ledgers="$1"
   local tenths=$(( ledgers * SECS_PER_LEDGER * 10 / 86400 ))
@@ -184,16 +172,13 @@ ledgers_to_days() {
 
 # PRE_EXTEND_EARLIEST_DATE is set right after the initial check (before
 # any extend attempt can fail) so die's own message always carries the
-# last KNOWN-GOOD earliest expiry, even if a later extend call fails -
-# post-demo-signals.sh's caller greps this out of the captured output
-# to decide whether a transient TTL failure is urgent enough to fail
-# the run (see deploy/post-demo-signals.sh's own comment at its call
-# site for the exact rule).
+# last KNOWN-GOOD earliest expiry, even if a later extend call fails:
+# that is how long there is to try again.
 PRE_EXTEND_EARLIEST_DATE=""
 die() {
   echo "FATAL: $*" >&2
   if [[ -n "$PRE_EXTEND_EARLIEST_DATE" ]]; then
-    echo "ttl: pre-check earliest $PRE_EXTEND_EARLIEST_DATE" >&2
+    echo "The first tracked entry runs out at $PRE_EXTEND_EARLIEST_DATE. Run this again before then." >&2
   fi
   exit 1
 }
@@ -451,8 +436,10 @@ latest_ledger="$(curl -sSf -X POST "$RPC_URL" -H "Content-Type: application/json
 
 # Set once, right here, before any extend attempt can fail: the last
 # KNOWN-GOOD earliest expiry, for die's own message above to report if
-# anything below fails partway through.
-pre_extend_earliest_live_until="$(echo "${LIVE_UNTIL_BY_KEY[@]:-}" | tr ' ' '\n' | sort -n | head -1)"
+# anything below fails partway through. Entries that have already run
+# out are left out; the loops below name those.
+pre_extend_earliest_live_until="$(echo "${LIVE_UNTIL_BY_KEY[@]:-}" | tr ' ' '\n' \
+  | awk -v latest="$latest_ledger" '$1 > latest' | sort -n | head -1)"
 if [[ "$pre_extend_earliest_live_until" =~ ^[0-9]+$ ]]; then
   PRE_EXTEND_EARLIEST_DATE="$(ledger_to_date "$pre_extend_earliest_live_until")"
 fi
@@ -502,12 +489,19 @@ extended_names=()
 # balance the SAC itself just bumped on a transfer) looked
 # indistinguishable from an entry this script simply never saw.
 skipped_lines=()
+# An entry that has run out cannot be extended, only restored. It must
+# not stop the others from being extended, so it is reported at the end.
+ran_out_names=()
 
 for (( i = 0; i < ${#TRACK_CONTRACT[@]}; i++ )); do
   key_xdr="${ALL_KEY_XDR[$i]}"
   live_until="${LIVE_UNTIL_BY_KEY[$key_xdr]:-}"
   [[ -n "$live_until" ]] || continue   # Not found on-chain yet; skip quietly, not an error.
   checked=$(( checked + 1 ))
+  if (( live_until <= latest_ledger )); then
+    ran_out_names+=("${TRACK_LABEL[$i]}")
+    continue
+  fi
 
   remaining=$(( live_until - latest_ledger ))
   if (( remaining < EXTEND_THRESHOLD_LEDGERS )); then
@@ -529,6 +523,10 @@ for (( j = 0; j < ${#TRACK_CODE_WASM_HASH[@]}; j++ )); do
   live_until="${LIVE_UNTIL_BY_KEY[$key_xdr]:-}"
   [[ -n "$live_until" ]] || continue
   checked=$(( checked + 1 ))
+  if (( live_until <= latest_ledger )); then
+    ran_out_names+=("${TRACK_CODE_LABEL[$j]}")
+    continue
+  fi
 
   remaining=$(( live_until - latest_ledger ))
   if (( remaining < EXTEND_THRESHOLD_LEDGERS )); then
@@ -541,6 +539,7 @@ for (( j = 0; j < ${#TRACK_CODE_WASM_HASH[@]}; j++ )); do
 done
 
 (( checked > 0 )) || die "no tracked entry was found at all; nothing to report"
+(( checked > ${#ran_out_names[@]} )) || die "every tracked entry has run out"
 
 # Re-read every tracked entry's TTL after any extension rather than
 # parse stellar contract extend's own stdout per call: simpler, and
@@ -551,7 +550,8 @@ if (( extended > 0 )); then
   response="$(curl -sSf -X POST "$RPC_URL" -H "Content-Type: application/json" \
     -d "$(jq -nc --argjson keys "$keys_json" '{jsonrpc:"2.0",id:1,method:"getLedgerEntries",params:{keys:$keys}}')")" \
     || die "getLedgerEntries (post-extend re-check) failed"
-  earliest_live_until="$(echo "$response" | jq -r '[.result.entries[].liveUntilLedgerSeq] | min')"
+  earliest_live_until="$(echo "$response" | jq -r --argjson latest "$latest_ledger" \
+    '[.result.entries[].liveUntilLedgerSeq | select(. > $latest)] | min')"
 fi
 [[ "$earliest_live_until" =~ ^[0-9]+$ ]] || die "could not determine the earliest liveUntilLedgerSeq after extending"
 
@@ -560,4 +560,10 @@ names_joined="$(IFS=,; echo "${extended_names[*]:-}")"
 log "ttl: checked $checked, extended $extended [$names_joined], earliest now $earliest_date"
 
 skipped_joined="$(IFS=,; echo "${skipped_lines[*]:-}")"
-log "ttl: skipped $(( checked - extended )) [$skipped_joined]"
+log "ttl: skipped ${#skipped_lines[@]} [$skipped_joined]"
+
+if (( ${#ran_out_names[@]} > 0 )); then
+  ran_out_joined="$(IFS=,; echo "${ran_out_names[*]}")"
+  echo "FATAL: already run out: $ran_out_joined. Restore each with 'stellar contract restore', then run this again." >&2
+  exit 1
+fi

@@ -105,8 +105,9 @@ const { oracleRing, oracleScore, oracleLive, oracleFirstEpoch, oracleIsStale, ev
     assetDisplayName: vi.fn(async () => "USDC"),
   }));
 
-const { checkStaleFn, eventInProgressFn, assetConfigFn } = vi.hoisted(() => ({
+const { checkStaleFn, isStaleFn, eventInProgressFn, assetConfigFn } = vi.hoisted(() => ({
   checkStaleFn: vi.fn(async () => ({ result: { isErr: (): boolean => false, unwrap: (): boolean => false } })),
+  isStaleFn: vi.fn(async () => ({ result: false })),
   eventInProgressFn: vi.fn(async () => ({ result: false })),
   assetConfigFn: vi.fn(async (): Promise<{ result: { home_domain: string } | null }> => ({ result: null })),
 }));
@@ -133,6 +134,7 @@ vi.mock("@sylox/sdk", async () => {
     assetDisplayName,
     riskOracleClient: () => ({
       check_stale: checkStaleFn,
+      is_stale: isStaleFn,
       event_in_progress: eventInProgressFn,
       asset_config: assetConfigFn,
     }),
@@ -144,6 +146,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   assetDisplayName.mockResolvedValue("USDC");
   checkStaleFn.mockResolvedValue({ result: { isErr: () => false, unwrap: () => false } });
+  isStaleFn.mockResolvedValue({ result: false });
   eventInProgressFn.mockResolvedValue({ result: false });
   assetConfigFn.mockResolvedValue({ result: null });
   oracleScore.mockResolvedValue(fakeRiskScore());
@@ -269,6 +272,14 @@ describe("newestEffectiveFinalPegRatio", () => {
 });
 
 describe("fetchLive", () => {
+  function livePost(state: SlotState["tag"]) {
+    return [
+      { hour: BigInt(497_606), sub: 7 },
+      fakeSignalSet({ peg_ratio: BigInt(9_995_000), posted_at: BigInt(1_000_000) }),
+      { tag: state, values: undefined },
+    ];
+  }
+
   it("returns 'none' when al.oracle.live resolves to null", async () => {
     oracleLive.mockResolvedValue(null);
 
@@ -278,12 +289,17 @@ describe("fetchLive", () => {
     expect(value).toEqual({ status: "none" });
   });
 
-  it("maps the SDK's raw [SubEpoch, SignalSet, SlotState] tuple to the LiveValue display shape", async () => {
-    oracleLive.mockResolvedValue([
-      { hour: BigInt(497_606), sub: 7 },
-      fakeSignalSet({ peg_ratio: BigInt(9_995_000), posted_at: BigInt(1_000_000) }),
-      { tag: "Pending", values: undefined },
-    ]);
+  it("returns 'none' once the newest five-minute post is Final, which live() still returns days later", async () => {
+    oracleLive.mockResolvedValue(livePost("Final"));
+
+    const { fetchLive } = await import("./asset-data");
+    const value = await fetchLive("ASSET");
+
+    expect(value).toEqual({ status: "none" });
+  });
+
+  it.each(["Pending", "Disputed"] as const)("maps the SDK's raw [SubEpoch, SignalSet, SlotState] tuple to the LiveValue display shape while the post is %s", async (state) => {
+    oracleLive.mockResolvedValue(livePost(state));
 
     const { fetchLive } = await import("./asset-data");
     const value = await fetchLive("ASSET");
@@ -292,8 +308,22 @@ describe("fetchLive", () => {
     if (value.status !== "value") throw new Error("expected 'value'");
     expect(value.subEpoch).toEqual({ hour: BigInt(497_606), sub: 7 });
     expect(value.pegRatio).toBeCloseTo(0.9995, 5);
-    expect(value.slotState).toBe("Pending");
+    expect(value.slotState).toBe(state);
     expect(value.postedAt).toBe(1_000_000);
+  });
+});
+
+describe("hourStart", () => {
+  it("is when the hour starts, and where the chart plots that hour", async () => {
+    const epoch = BigInt(499_490);
+    oracleRing.mockResolvedValue([effectiveSlot(finalSlot(epoch, 1.0002), "Final")]);
+    oracleFirstEpoch.mockResolvedValue(null);
+
+    const { hourStart, fetchPegHistory } = await import("./asset-data");
+    const [point] = await fetchPegHistory("ASSET");
+
+    expect(new Date(hourStart(epoch) * 1000).toISOString()).toBe("2026-12-25T02:00:00.000Z");
+    expect(point.timestamp).toBe(hourStart(epoch));
   });
 });
 
@@ -336,7 +366,7 @@ describe("fetchCoverGate", () => {
     const status = await fetchCoverGate("ASSET");
 
     expect(status.gate).toBe("Stale");
-    expect(status.label).toMatch(/not enough price history yet/i);
+    expect(status.label).toBe("Sales paused: there is no up-to-date score.");
     expect(oracleScore).not.toHaveBeenCalled();
     expect(eventsCoverGate).not.toHaveBeenCalled();
   });
@@ -348,6 +378,18 @@ describe("fetchCoverGate", () => {
     const status = await fetchCoverGate("ASSET");
 
     expect(status.gate).toBe("Stale");
+  });
+
+  it("says sales are paused when only the newest posted hour is old, before asking for the band or the gate", async () => {
+    isStaleFn.mockResolvedValue({ result: true });
+
+    const { fetchCoverGate } = await import("./asset-data");
+    const status = await fetchCoverGate("ASSET");
+
+    expect(status).toEqual({ gate: "Stale", label: "Sales paused: no recent hour has been posted." });
+    expect(isStaleFn).toHaveBeenCalledWith({ asset: "ASSET" });
+    expect(oracleScore).not.toHaveBeenCalled();
+    expect(eventsCoverGate).not.toHaveBeenCalled();
   });
 
   it("says sales are paused for a Distress band, even when coverGate itself would be Clear", async () => {
@@ -382,7 +424,7 @@ describe("fetchCoverGate", () => {
     expect(status.label).toMatch(/below the threshold/i);
   });
 
-  it("only says sales can go through when stale, band, and coverGate all pass", async () => {
+  it("only says nothing pauses cover when stale, band, and coverGate all pass, and that cover is not on sale yet", async () => {
     oracleScore.mockResolvedValue(fakeRiskScore({ band: "Normal" }));
     eventsCoverGate.mockResolvedValue({ tag: "Clear", values: undefined } as CoverGate);
 
@@ -390,7 +432,7 @@ describe("fetchCoverGate", () => {
     const status = await fetchCoverGate("ASSET");
 
     expect(status.gate).toBe("Clear");
-    expect(status.label).toBe("Cover can be sold.");
+    expect(status.label).toBe("Nothing pauses cover for this asset. Cover is not on sale yet.");
   });
 
   it("treats Watch band as not-distressed", async () => {

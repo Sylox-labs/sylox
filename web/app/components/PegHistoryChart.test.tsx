@@ -66,65 +66,52 @@ describe("PegHistoryChart", () => {
     expect(opacity).toBeLessThanOrEqual(0.15);
   });
 
-  it("marks a Pending hour still waiting on its sub-epochs with a 'Provisional' tooltip, leaving Final hours unmarked", () => {
+  it.each([
+    ["Pending", 5, "Provisional. Based on 5 of 12 sub-epochs so far."],
+    ["Disputed", 3, "Under dispute. Based on 3 of 12 undisputed sub-epochs."],
+    ["Disputed", 0, "Under dispute. No undisputed sub-epochs yet."],
+    // null: the hour was posted in one go, not built from five-minute posts.
+    ["Pending", null, "Posted. Can still be challenged."],
+    ["Disputed", null, "Under dispute. No ruling yet."],
+  ] as const)("marks a %s hour with coverage %s as '%s', leaving Final hours unmarked", (state, coverage, tooltip) => {
     const points = [
-      point({ epoch: BigInt(0), state: "Final", pegRatio: 1.0, provisionalSubCoverage: null }),
-      point({
-        epoch: BigInt(1),
-        state: "Pending",
-        pegRatio: null,
-        provisionalSubCoverage: 5,
-      }),
-      point({ epoch: BigInt(2), state: "Final", pegRatio: 0.999, provisionalSubCoverage: null }),
+      point({ epoch: BigInt(0) }),
+      point({ epoch: BigInt(1), state, pegRatio: null, provisionalSubCoverage: coverage }),
+      point({ epoch: BigInt(2), pegRatio: 0.999 }),
     ];
     const { container } = render(<PegHistoryChart points={points} depegThreshold={null} />);
 
     const markers = container.querySelectorAll('rect[fill="url(#peg-history-pending-hatch)"]');
     expect(markers).toHaveLength(1);
-    expect(markers[0].querySelector("title")?.textContent).toMatch(
-      /^provisional\. based on 5 of 12 sub-epochs so far\.$/i,
-    );
+    expect(markers[0].querySelector("title")?.textContent).toBe(tooltip);
   });
 
-  it("marks a Disputed hour with undisputed sub-epochs left as 'Under dispute. Based on N of 12 undisputed sub-epochs.'", () => {
+  it("draws one cell, and only one, for every hour the legend and the label count as pending or missing", () => {
     const points = [
-      point({ epoch: BigInt(0), state: "Final", pegRatio: 1.0, provisionalSubCoverage: null }),
-      point({
-        epoch: BigInt(1),
-        state: "Disputed",
-        pegRatio: null,
-        provisionalSubCoverage: 3,
-      }),
+      point({ epoch: BigInt(0), state: "Empty", pegRatio: null, tracked: false }),
+      point({ epoch: BigInt(1) }),
+      point({ epoch: BigInt(2), state: "Pending", pegRatio: null, provisionalSubCoverage: 5 }),
+      point({ epoch: BigInt(3), state: "Disputed", pegRatio: null, provisionalSubCoverage: 0 }),
+      point({ epoch: BigInt(4), state: "Empty", pegRatio: null }),
+      point({ epoch: BigInt(5), state: "Disputed", pegRatio: null }),
+      point({ epoch: BigInt(6), state: "Pending", pegRatio: null }),
     ];
     const { container } = render(<PegHistoryChart points={points} depegThreshold={null} />);
 
-    const markers = container.querySelectorAll('rect[fill="url(#peg-history-pending-hatch)"]');
-    expect(markers).toHaveLength(1);
-    expect(markers[0].querySelector("title")?.textContent).toMatch(
-      /^under dispute\. based on 3 of 12 undisputed sub-epochs\.$/i,
+    expect(screen.getByRole("img")).toHaveAccessibleName(
+      "Peg value over the stored history, 1 confirmed, 4 pending, 1 missing of 6 tracked hours",
     );
+    expect(screen.getByText("1 confirmed · 4 pending · 1 missing")).toBeInTheDocument();
+
+    // Only band cells carry a tooltip, so this leaves out the untracked region.
+    const cells = [...container.querySelectorAll("rect > title")].map((title) => title.parentElement!);
+    const hatched = cells.filter((cell) => cell.getAttribute("fill") === "url(#peg-history-pending-hatch)");
+    expect(hatched).toHaveLength(4);
+    expect(cells).toHaveLength(4 + 1);
+    expect(new Set(cells.map((cell) => cell.getAttribute("x"))).size).toBe(cells.length);
   });
 
-  it("marks a Disputed hour with zero undisputed sub-epochs as 'Under dispute. No undisputed sub-epochs yet.'", () => {
-    const points = [
-      point({ epoch: BigInt(0), state: "Final", pegRatio: 1.0, provisionalSubCoverage: null }),
-      point({
-        epoch: BigInt(1),
-        state: "Disputed",
-        pegRatio: null,
-        provisionalSubCoverage: 0,
-      }),
-    ];
-    const { container } = render(<PegHistoryChart points={points} depegThreshold={null} />);
-
-    const markers = container.querySelectorAll('rect[fill="url(#peg-history-pending-hatch)"]');
-    expect(markers).toHaveLength(1);
-    expect(markers[0].querySelector("title")?.textContent).toMatch(
-      /^under dispute\. no undisputed sub-epochs yet\.$/i,
-    );
-  });
-
-  it("marks no provisional hours when none have a provisionalSubCoverage set", () => {
+  it("marks no hours when every hour is Final", () => {
     const points = buildPoints(10, 0);
     const { container } = render(<PegHistoryChart points={points} depegThreshold={null} />);
 

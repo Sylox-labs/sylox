@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Eyebrow, Card } from "@sylox/ui/components";
 import { TestnetBanner } from "@/components/TestnetBanner";
-import { PegHistoryChart } from "@/components/PegHistoryChart";
+import { PegHistoryChart, formatUtcDay } from "@/components/PegHistoryChart";
 import { DashboardShell } from "@/components/DashboardShell";
 import { Breadcrumb } from "@/components/Breadcrumb";
-import { fetchAssetPageData, type AssetPageData, type ScoringStart } from "@/lib/asset-data";
+import { fetchAssetPageData, hourStart, type AssetPageData, type ScoringStart } from "@/lib/asset-data";
 
 type LoadState =
   | { status: "loading" }
@@ -169,11 +169,16 @@ function HeaderSection({ data }: { data: AssetPageData }) {
   );
 }
 
-function formatChallengeDeadline(pendingUntil: bigint): string {
-  const date = new Date(Number(pendingUntil) * 1000);
+function formatUtcTime(unixSecs: number): string {
+  const date = new Date(unixSecs * 1000);
   const hh = String(date.getUTCHours()).padStart(2, "0");
   const mm = String(date.getUTCMinutes()).padStart(2, "0");
   return `${hh}:${mm} UTC`;
+}
+
+function formatHour(epoch: bigint): string {
+  const start = hourStart(epoch);
+  return `${formatUtcDay(start)}, ${formatUtcTime(start)}`;
 }
 
 // "around"/"earliest" wording only - the real 168th-hour-Final promotion
@@ -200,43 +205,41 @@ function formatAge(unixSecs: number): string {
 }
 
 function ConfirmedLiveSection({ data }: { data: AssetPageData }) {
+  const confirmed = data.confirmed.status === "ok" ? data.confirmed.value.confirmed : null;
+
   return (
     <div>
       <Eyebrow>+ PEG PRICE</Eyebrow>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <Card>
           <p className="font-mono text-xs uppercase tracking-wide text-cyber-tin">Confirmed</p>
-          <p className="mt-1 text-xs text-cyber-tin/70">The hourly value, settled.</p>
+          <p className="mt-1 text-xs text-cyber-tin/70">
+            The hourly value, settled.
+            {confirmed !== null && ` Hour from ${formatHour(confirmed.epoch)}.`}
+          </p>
           {data.confirmed.status === "error" ? (
             <div className="mt-3">
               <SectionError message={data.confirmed.message} />
             </div>
           ) : (
             <>
-              {data.confirmed.value.confirmed === null ? (
+              {confirmed === null ? (
                 <p className="mt-3 font-mono text-sm text-cyber-tin">No confirmed value yet.</p>
               ) : (
                 <div className="mt-3 flex items-baseline gap-4">
                   <span className="font-mono text-2xl text-silo-oatmeal" data-numeric>
-                    {data.confirmed.value.confirmed.pegRatio.toFixed(4)}
+                    {confirmed.pegRatio.toFixed(4)}
                   </span>
                   <span className="font-mono text-xs uppercase tracking-wide text-cyber-tin">peg</span>
                 </div>
               )}
               {data.confirmed.value.latestPending !== null && (
                 <p className="mt-3 border-t border-cement-grey/30 pt-3 font-mono text-xs text-cyber-tin">
-                  {data.confirmed.value.latestPending.pendingUntil === null ? (
-                    <>
-                      Latest hour: {data.confirmed.value.latestPending.pegRatio.toFixed(4)} peg,
-                      provisional while its sub-epochs are still posting.
-                    </>
-                  ) : (
-                    <>
-                      Latest hour: {data.confirmed.value.latestPending.pegRatio.toFixed(4)} peg, can
-                      still be challenged until{" "}
-                      {formatChallengeDeadline(data.confirmed.value.latestPending.pendingUntil)}.
-                    </>
-                  )}
+                  Newest hour, from {formatHour(data.confirmed.value.latestPending.epoch)}:{" "}
+                  {data.confirmed.value.latestPending.pegRatio.toFixed(4)} peg.{" "}
+                  {data.confirmed.value.latestPending.pendingUntil === null
+                    ? "Not settled yet."
+                    : `Can be challenged until ${formatUtcTime(Number(data.confirmed.value.latestPending.pendingUntil))}.`}
                 </p>
               )}
             </>
@@ -244,7 +247,7 @@ function ConfirmedLiveSection({ data }: { data: AssetPageData }) {
         </Card>
 
         <Card>
-          <p className="font-mono text-xs uppercase tracking-wide text-cyber-tin">Live (challengeable)</p>
+          <p className="font-mono text-xs uppercase tracking-wide text-cyber-tin">Live</p>
           <p className="mt-1 text-xs text-cyber-tin/70">
             The newest posted sub-epoch. Not yet Confirmed.
           </p>
@@ -253,7 +256,7 @@ function ConfirmedLiveSection({ data }: { data: AssetPageData }) {
               <SectionError message={data.live.message} />
             </div>
           ) : data.live.value.status === "none" ? (
-            <p className="mt-3 font-mono text-sm text-cyber-tin">No live update yet.</p>
+            <p className="mt-3 font-mono text-sm text-cyber-tin">No five-minute update in the last 2 hours.</p>
           ) : (
             <>
               <div className="mt-3 flex items-baseline gap-4">

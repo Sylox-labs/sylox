@@ -27,9 +27,8 @@ const SIGNAL_DISPUTE_SECS = 7_200; // contracts/staking/src/params.rs's SIGNAL_D
 // on this value overflows past Number.MAX_SAFE_INTEGER, which is what
 // produced "can still be challenged until NaN:NaN UTC": new Date(huge
 // number) is an Invalid Date, and getUTCHours()/getUTCMinutes() on an
-// Invalid Date both return NaN. Confirmed directly against live testnet
-// USDC data (113 of 240 ring hours currently carry this exact sentinel
-// while their sub-epochs are still posting).
+// Invalid Date both return NaN. Seen on testnet, on USDC hours that never
+// got all of their sub-epochs.
 const HOUR_PENDING_SENTINEL = BigInt("18446744073709551615"); // u64::MAX
 
 // `al.oracle`/`al.events` deliberately only wrap a subset of reads (see
@@ -317,6 +316,10 @@ export async function fetchLive(asset: string): Promise<LiveValue> {
   const result = await al.oracle.live(asset);
   if (result === null) return { status: "none" };
   const [subEpoch, signals, slotState] = result;
+  // live() returns the newest five-minute post however old it is. It turns
+  // Final 2 hours after posting (SIGNAL_DISPUTE_SECS), and from then on it
+  // is neither live nor open to challenge.
+  if (slotState.tag === "Final") return { status: "none" };
   return {
     status: "value",
     subEpoch,
@@ -331,7 +334,7 @@ export async function fetchLive(asset: string): Promise<LiveValue> {
 // ---------------------------------------------------------------------------
 
 export interface PegHistoryPoint {
-  /** Unix seconds (epoch * EPOCH_SECS), the real time axis - never slot index. */
+  /** `hourStart(epoch)`, the real time axis - never slot index. */
   timestamp: number;
   epoch: bigint;
   /** The EFFECTIVE state (Pending promoted to Final once pending_until has passed), never the raw stored tag. */
@@ -359,11 +362,9 @@ export interface PegHistoryPoint {
    * of 12 sub-epochs posted, none yet disputed) exactly as much as for a
    * Disputed one (N of 12 undisputed sub-epochs still posted, 0 included
    * when every posted sub-epoch is currently disputed). `null` for an
-   * hourly-fallback-path hour or a never-posted one. Final hours stay as
-   * they are today - this never affects `pegRatio`/`state` above, only
-   * whether the chart marks the hour provisional, and the exact wording
-   * (Pending vs. Disputed, N > 0 vs. N = 0) comes from pairing this with
-   * `state` - see `PegHistoryChart.tsx`'s own tooltip logic.
+   * hourly-fallback-path hour or a never-posted one. Which hours the
+   * chart marks follows `state` alone; this only picks the wording of
+   * the tooltip - see `PegHistoryChart.tsx`'s own tooltip logic.
    */
   provisionalSubCoverage: number | null;
 }
@@ -380,6 +381,16 @@ async function tryFetchFirstEpoch(asset: string): Promise<bigint | undefined> {
   }
 }
 
+/**
+ * When hour `epoch` starts, in Unix seconds. The contract's epoch `n`
+ * covers `[n * 3600, (n + 1) * 3600)` (`check_epoch_window` in
+ * contracts/risk-oracle/src/lib.rs). The chart and the Confirmed card
+ * both use this, so they always name an hour by the same moment.
+ */
+export function hourStart(epoch: bigint): number {
+  return Number(epoch) * EPOCH_SECS;
+}
+
 export async function fetchPegHistory(asset: string): Promise<PegHistoryPoint[]> {
   // A separate first_epoch() call (the header makes its own too) so this
   // section keeps failing independently of the header - and so a failure
@@ -388,7 +399,7 @@ export async function fetchPegHistory(asset: string): Promise<PegHistoryPoint[]>
   const [ring, firstEpoch] = await Promise.all([al.oracle.ring(asset), tryFetchFirstEpoch(asset)]);
 
   return ring.map((slot) => ({
-    timestamp: Number(slot.epoch) * EPOCH_SECS,
+    timestamp: hourStart(slot.epoch),
     epoch: slot.epoch,
     state: slot.effectiveState,
     // Only an EFFECTIVELY Final slot's peg_ratio is settled and
@@ -489,7 +500,7 @@ async function fetchFailureDefinitions(asset: string): Promise<FailureDefinition
 // ---------------------------------------------------------------------------
 
 const COVER_GATE_LABEL: Record<CoverGate["tag"], string> = {
-  Clear: "Cover can be sold.",
+  Clear: "Nothing pauses cover for this asset. Cover is not on sale yet.",
   EventInProgress: "Sales paused: an event is being challenged for this asset.",
   RecentDepeg: "Sales paused: the price was below the threshold in the last depeg window.",
   RecentEndpointOutage: "Sales paused: the issuer's redemption endpoint was recently down or degraded.",
@@ -504,9 +515,9 @@ const COVER_GATE_LABEL: Record<CoverGate["tag"], string> = {
  * `Series->>Oracle: is_stale(asset), band(asset)` happens before
  * `Series->>Registry: cover_gate(asset)`, and either can reject on its
  * own). `cover_gate` alone only covers the EventRegistry-side checks
- * (event-in-progress, recent depeg/outage/issuer-action); showing "Cover
- * can be sold" from that alone would claim a sale would go through when
- * staleness or a Distress/Event band would still reject it.
+ * (event-in-progress, recent depeg/outage/issuer-action); showing its
+ * Clear label from that alone would say nothing pauses cover when
+ * staleness or a Distress/Event band still does.
  */
 export type CoverSalesStatus =
   | { gate: "Clear"; label: string }
@@ -522,11 +533,19 @@ export async function fetchCoverGate(asset: string): Promise<CoverSalesStatus> {
   // throws on Err rather than this file's old fail-safe-to-stale
   // default - restored explicitly here via the same raw contract read
   // fetchHeader itself uses, keeping the exact old fallback behavior.
-  const staleTx = await oracleContract().check_stale({ asset });
-  const staleResult = staleTx.result;
-  const stale = staleResult.isErr() ? true : staleResult.unwrap();
-  if (stale) {
-    return { gate: "Stale", label: "Sales paused: not enough price history yet." };
+  // is_stale, about the newest posted hour, is the one buy_cover asks:
+  // it can turn true while the score itself is still up to date.
+  const oracle = oracleContract();
+  const [scoreStaleTx, hoursStaleTx] = await Promise.all([
+    oracle.check_stale({ asset }),
+    oracle.is_stale({ asset }),
+  ]);
+  const scoreStale = scoreStaleTx.result.isErr() ? true : scoreStaleTx.result.unwrap();
+  if (scoreStale) {
+    return { gate: "Stale", label: "Sales paused: there is no up-to-date score." };
+  }
+  if (hoursStaleTx.result) {
+    return { gate: "Stale", label: "Sales paused: no recent hour has been posted." };
   }
 
   const riskScore = await al.oracle.score(asset);

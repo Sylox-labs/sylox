@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Regression test for extend-ttl.sh's ledgers_to_days(), the helper
-# that turns a ledger count into the one-decimal day figure the new
-# skip-reporting log line prints. Deliberately pure bash integer
-# arithmetic, not `bc`: deploy/Dockerfile.live-poster never installs
-# `bc`, and this script has to run there for real.
+# that turns a ledger count into the one-decimal day figure the
+# skip-reporting log line prints, in pure bash integer arithmetic so
+# the script does not need `bc`.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

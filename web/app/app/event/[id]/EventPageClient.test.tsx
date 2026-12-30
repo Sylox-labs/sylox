@@ -177,7 +177,9 @@ describe("EventPageClient", () => {
   });
 
   it("disables Finalize with an 'Available in' note while the challenge window is open", async () => {
-    const deadline = BigInt(Math.floor(Date.now() / 1000) + 35 * 60); // 35 minutes out
+    // Half a minute more than 35 minutes: the note rounds down, and a new
+    // second can start before the page is drawn.
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 35 * 60 + 30);
     fetchEventPageData.mockResolvedValue(
       buildEventData({ state: "Proposed", countdown: { status: "ok", value: { phase: "challenge", deadline } } }),
     );
