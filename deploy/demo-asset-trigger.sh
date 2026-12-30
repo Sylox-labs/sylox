@@ -56,8 +56,7 @@
 # Which fields are real, which are sample:
 #   - peg_ratio, peg_ratio_p10, liquidity_2pct: SAMPLE. DEMOUSD has no
 #     real market to observe a peg or liquidity from; these are
-#     plausible placeholder values, the same convention deploy/post-
-#     demo-signals.sh uses for USDC's own synthetic backfill.
+#     plausible placeholder values.
 #   - supply: REAL. Read from Horizon's asset-stats endpoint
 #     immediately before each post (steps 5 and 6), the actual
 #     authorized + authorized_to_maintain_liabilities + unauthorized
@@ -82,8 +81,8 @@
 # Usage: deploy/demo-asset-trigger.sh testnet [backfill_hours] [--dry-run] [asset_code]
 #   backfill_hours: hours of plain history to post before the gap-fill
 #                   hour (step 5), oldest first. Default 3, capped at
-#                   71 (same bound as post-demo-signals.sh, for the
-#                   same reason).
+#                   71: the oracle refuses hours older than its 72 hour
+#                   posting window.
 #   --dry-run: print the resume plan (every step: "already done (tx
 #              ...)" or "will submit") and exit before anything is
 #              signed. Safe to run any number of times; makes no
@@ -351,8 +350,7 @@ read_clawback_amount_stroops() {
 # The pure conversion half of read_tx_epoch, factored out so it can be
 # tested against real ISO-8601 timestamps (deploy/test-demo-asset-
 # trigger-read-tx-epoch.sh) without a real Horizon call. date -u -d
-# (GNU) first, date -u -j -f (BSD) as fallback - same portable pattern
-# deploy/post-demo-signals.sh already uses for the reverse direction.
+# (GNU) first, date -u -j -f (BSD) as fallback.
 created_at_to_epoch() {
   local created_at="$1"
   local ts
@@ -534,9 +532,8 @@ fi
 
 if [[ -n "$HOLDER_ADDR" ]]; then
   # Persisted so anything outside this script's own local CLI identity
-  # store (deploy/extend-ttl.sh, run from a container that never
-  # created or imported "sylox-demo-holder-2") can still find the
-  # holder's address without deriving it from the identity itself.
+  # store can still find the holder's address without deriving it from
+  # the identity itself.
   # Skipped in dry-run: writing this file is a local side effect a
   # dry-run should not perform either.
   if (( ! DRY_RUN )); then

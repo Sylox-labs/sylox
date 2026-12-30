@@ -60,20 +60,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash deploy/test-extend-ttl-jq.sh
 
-  post-demo-signals-build-recent-hours-test:
-    name: deploy/post-demo-signals.sh candidate_build_hours regression test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash deploy/test-post-demo-signals-build-recent-hours.sh
-
-  post-demo-signals-transient-errors-test:
-    name: deploy/post-demo-signals.sh is_transient_error and live_pass_should_fail regression test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash deploy/test-post-demo-signals-transient-errors.sh
-
   demo-asset-trigger-parse-i128-test:
     name: deploy/demo-asset-trigger.sh parse_i128 regression test
     runs-on: ubuntu-latest
@@ -123,6 +109,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash deploy/test-seed-epoch.sh
 
+  smoke-testnet-hours-behind-test:
+    name: deploy/smoke-testnet.sh hours_behind regression test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash deploy/test-smoke-testnet-hours-behind.sh
+
   test:
     name: cargo test --workspace
     runs-on: ubuntu-latest
@@ -143,6 +136,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash deploy/test-extend-ttl-ledgers-to-days.sh
+
+  extend-ttl-ran-out-test:
+    name: deploy/extend-ttl.sh expired entry test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash deploy/test-extend-ttl-ran-out.sh
 
   build-contracts:
     name: stellar contract build (all contracts)
@@ -536,107 +536,3 @@ jobs:
           npx tsc --noEmit --strict --module nodenext wallet.mts
           # Projects on TypeScript's older module resolution ignore "exports".
           npx tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution node wallet.mts
-
-  deploy-sylox-docs:
-    name: deploy sylox-docs to Railway
-    runs-on: ubuntu-latest
-    # Only a real push to main, never a PR, and only once every existing
-    # check has passed - including this PR's own two new jobs (docs,
-    # docker-build-sylox-docs).
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, build-contracts, web, extend-ttl-jq-test, sdk, extend-ttl-ledgers-to-days-test, docker-build-sylox-app, docs, docker-build-sylox-docs]
-    # Its own concurrency group, separate from deploy-live-poster:
-    # sylox-docs is an independent service, so one deploying should
-    # never queue behind another. web/app deploys via Vercel's own
-    # GitHub integration now, not a job in this workflow.
-    concurrency:
-      group: deploy-sylox-docs
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # The whole push can be more than one commit; need full history to diff github.event.before..github.sha below, not just the latest commit's own parent.
-      # Same fix as sylox-live-poster: sylox-docs's own Railway watch
-      # paths must stay empty (see deploy/README.md's own
-      # "sylox-live-poster" section for the confirmed Railway
-      # watch-path bug this works around) - this job's own path filter
-      # is the only one that runs.
-      - name: Check whether anything deploy-relevant changed
-        id: changes
-        run: |
-          before="${{ github.event.before }}"
-          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then
-            echo "No prior commit to diff from (new branch or force-push) - treating as relevant."
-            echo "relevant=true" >> "$GITHUB_OUTPUT"
-          else
-            changed=$(git diff --name-only "$before" "${{ github.sha }}")
-            echo "Changed files ($before..${{ github.sha }}):"
-            echo "$changed"
-            if echo "$changed" | grep -qE '^(web/docs/|web/shared/|packages/sdk/|deployments/|package\.json$|package-lock\.json$)'; then
-              echo "relevant=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "relevant=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-      - name: Install the Railway CLI
-        if: steps.changes.outputs.relevant == 'true'
-        # Same pinned version as deploy-live-poster - not @latest, so a
-        # Railway CLI release doesn't silently change deploy behavior
-        # here.
-        run: npm install -g @railway/cli@5.64.2
-      - name: Deploy sylox-docs
-        if: steps.changes.outputs.relevant == 'true'
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: |
-          echo "Deploying commit ${{ github.sha }} to sylox-docs"
-          railway up --service sylox-docs --ci
-
-  deploy-live-poster:
-    name: deploy sylox-live-poster to Railway
-    runs-on: ubuntu-latest
-    # Only a real push to main, never a PR, and only once every existing
-    # check has passed.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, build-contracts, web, extend-ttl-jq-test, sdk, extend-ttl-ledgers-to-days-test]
-    # Its own concurrency group, separate from deploy-sylox-docs: the
-    # two services are independent, so one deploying should never
-    # queue behind the other.
-    concurrency:
-      group: deploy-live-poster
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # The whole push can be more than one commit; need full history to diff github.event.before..github.sha below, not just the latest commit's own parent.
-      # sylox-live-poster's own Railway watch paths stay empty (see
-      # deploy/README.md's own "sylox-live-poster" section for the
-      # confirmed Railway watch-path bug this works around) - this
-      # job's own path filter is the only one that runs.
-      - name: Check whether anything deploy-relevant changed
-        id: changes
-        run: |
-          before="${{ github.event.before }}"
-          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then
-            echo "No prior commit to diff from (new branch or force-push) - treating as relevant."
-            echo "relevant=true" >> "$GITHUB_OUTPUT"
-          else
-            changed=$(git diff --name-only "$before" "${{ github.sha }}")
-            echo "Changed files ($before..${{ github.sha }}):"
-            echo "$changed"
-            if echo "$changed" | grep -qE '^(deploy/post-demo-signals\.sh|deploy/extend-ttl\.sh|deploy/Dockerfile\.live-poster|deploy/live-poster-entrypoint\.sh|deployments/testnet\.json|deployments/testnet-demo-asset\.json|deployments/testnet-demo-asset-.*\.json)$'; then
-              echo "relevant=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "relevant=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-      - name: Install the Railway CLI
-        if: steps.changes.outputs.relevant == 'true'
-        run: npm install -g @railway/cli@5.64.2
-      - name: Deploy sylox-live-poster
-        if: steps.changes.outputs.relevant == 'true'
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: |
-          echo "Deploying commit ${{ github.sha }} to sylox-live-poster"
-          railway up --service sylox-live-poster --ci

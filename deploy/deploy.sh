@@ -40,31 +40,13 @@
 #   D3. The asset Sylox scores is real Circle testnet USDC
 #       (USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5),
 #       looked up via `stellar contract id asset`, never hardcoded.
-#   D4. EventRegistry's `factory` argument has no reader anywhere in
-#       EventRegistry today (`config.factory` is stored, never read;
-#       `version_has_live_cover` is stubbed to always return `false`
-#       without touching it) — confirmed by reading
-#       contracts/event-registry/src/lib.rs before writing this
-#       script. `sylox-testnet-admin` is passed as a placeholder.
-#   D5. How EventRegistry gets the REAL MarketFactory address once
-#       MarketFactory exists: no governor-only setter added in THIS
-#       redeploy (that would be new, live, governor-gated surface area
-#       for a value nothing reads yet - same D4 confirmation,
-#       config.factory has zero real behavior depending on it today).
-#       Not a constant baked into migrate()'s own body either: WASM is
-#       shared across networks, so a hardcoded address would compile
-#       in the wrong one on mainnet, or force a separate build per
-#       network - exactly the kind of thing a constant should never
-#       be. Instead, the EventRegistry upgrade that wires the real
-#       version_has_live_cover cross-contract calls also adds a
-#       governor-only set_factory(Address) that succeeds only while
-#       config.factory still holds this redeploy's own placeholder
-#       (`sylox-testnet-admin`) - written once, then permanently
-#       locked, taking the real address as a call argument (so it
-#       works on any network) and landing together with the code that
-#       actually reads it, so it is testable against real behavior.
-#       See deploy/README.md's "Upgrading a contract" section for the
-#       general upgrade procedure this would follow.
+#   D4. EventRegistry's `factory` argument is MarketFactory's address.
+#       MarketFactory is not deployed on testnet yet, so
+#       `sylox-testnet-admin` is passed as a placeholder.
+#   D5. Once MarketFactory is deployed, the governor gives EventRegistry
+#       the real address with `set_factory`, which works once and then
+#       locks. The address is a call argument, not a constant in the
+#       code, because the same Wasm runs on every network.
 #
 # Identities (created only if they don't already exist, then funded
 # via Friendbot): sylox-testnet-deployer, sylox-testnet-admin,
@@ -135,9 +117,7 @@ die() { echo "FATAL: $*" >&2; exit 1; }
 # real seconds during which more epochs close), purely so is_stale
 # passes for open_series below; the full 168-epoch span buy_cover's
 # own cover_cap needs, the real revocation and clawback, and
-# proposing/finalizing the event are scenario.sh's own job, the same
-# split deploy.sh/post-demo-signals.sh already use for the real
-# deployment.
+# proposing/finalizing the event are scenario.sh's own job.
 #
 # Never touches deployments/testnet.json, any sylox-testnet-*
 # identity, or TUSD/the real tracked USDC asset. Safe to re-run: a
@@ -548,19 +528,16 @@ $out"
       if echo "$post_out" | grep -qi "Error(Contract, #103)\|Error(Contract, #115)\|EpochAlreadyPosted\|HourAlreadyPosted"; then
         # #103 (EpochAlreadyPosted) and #115 (HourAlreadyPosted, this
         # hour already posted via the sub-epoch path instead) both
-        # mean this hour already has real data - post-demo-signals.sh's
-        # own is_already_posted_error already matches both for the
-        # same reason.
+        # mean this hour already has data, so there is nothing to post.
         return 0
       elif echo "$post_out" | grep -qi "exceeded_limit\|outside of the footprint"; then
         log "post_signals (epoch $epoch): finality backlog cascade (attempt $attempt/4), waiting $(( 2 * EPOCH_SECS ))s for it to settle"
         sleep "$(( 2 * EPOCH_SECS ))"
       elif echo "$post_out" | grep -qi "Request timeout\|transaction submission timeout\|error reading a body from connection\|client error (SendRequest)\|client error (Connect)\|txBadSeq"; then
-        # The same transient-vs-real distinction post-demo-signals.sh's
-        # own is_transient_error already documents: a Request timeout
-        # (seen during simulate itself on a long-running deploy against
-        # the public testnet RPC) is a network hiccup,
-        # never a real rejection, worth a short retry rather than
+        # These exact messages are network trouble or a sequence number
+        # clash, never an answer from the contract (a Request timeout was
+        # seen during simulate itself, on a long-running deploy against
+        # the public testnet RPC): worth a short retry rather than
         # aborting the whole deployment over one flaky round trip.
         log "post_signals (epoch $epoch): transient RPC error (attempt $attempt/4), retrying"
         sleep 3
@@ -580,8 +557,7 @@ $post_out"
   }
   # A converging catch-up loop, not a fixed range: posting itself
   # takes real seconds per transaction, during which more epochs keep
-  # closing. Recomputes "now" every pass (post-demo-signals.sh's own
-  # established convention for the same reason) and keeps posting
+  # closing. Recomputes "now" every pass and keeps posting
   # whatever has newly closed until it is caught up to within
   # STALE_AFTER_EPOCHS (3) of real time - converges because posting
   # one epoch (a few real seconds) is faster than one epoch closing
@@ -927,10 +903,8 @@ invoke "$ER_ID" "$ADMIN" register_definition --def "$DEPEG_DEF" >/dev/null
 log "EventRegistry.register_definition: Depeg v1 registered for $TRACKED_ASSET_ID"
 
 # Section 5.9 S1 (v1.5): takes effect from the next hour boundary
-# onward, never retroactively; the asset's FIRST hour still posts via
-# the hourly fallback path either way (post_sub_signals needs this
-# config to already exist, and deploy/post-demo-signals.sh's own
-# backfill, further below, always uses the hourly path regardless).
+# onward, never retroactively. post_sub_signals needs it; hours posted
+# whole through post_signals do not.
 invoke "$RO_ID" "$ADMIN" set_sub_epoch_secs --asset "$TRACKED_ASSET_ID" --value 300 >/dev/null
 log "RiskOracle.set_sub_epoch_secs: 300 (5 minutes) set for $TRACKED_ASSET_ID, effective next hour"
 
@@ -975,4 +949,4 @@ cat > "$RECORD" <<EOF
 EOF
 log "deployment record written: $RECORD"
 
-log "Done. Run deploy/post-demo-signals.sh testnet 71 to backfill demo data, THEN deploy/smoke-testnet.sh to verify (see deploy/README.md: smoke-testnet.sh refuses to run before there is posting history, and running it first would anchor the asset's 7 day scoring clock to the wrong epoch)."
+log "Done. Run deploy/smoke-testnet.sh to verify. Nothing posts hours to a fresh deployment yet, so its check on posted hours fails until something does (see deploy/README.md)."

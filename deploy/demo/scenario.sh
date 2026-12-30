@@ -53,8 +53,7 @@
 # lets most of that span be posted immediately; the rest has to
 # genuinely elapse in real time, about 96 minutes at this build's own
 # demo-time scale (contracts/types/src/time.rs). This is the SAME
-# physical constraint deploy/post-demo-signals.sh already documents
-# for the real deployment ("takes real wall-clock minutes"), just
+# physical constraint the real deployment has, just
 # compressed from about a week down to about 96 minutes, not
 # eliminated - eliminating it would mean shrinking AGGREGATE_SLOTS_7D
 # itself, which the brief was explicit about never doing ("keeping
@@ -371,15 +370,14 @@ fi
 # is a full signal_dispute_secs (2 * EPOCH_SECS) so the backlog is
 # unambiguously settled by the next attempt.
 #
-# A plain transient RPC error (the same narrow signature list post-
-# demo-signals.sh's own is_transient_error documents, plus "Request
-# timeout", observed against this exact public testnet RPC): a short
-# 3s retry, never a real rejection.
+# A plain transient RPC error (network trouble, or a sequence number
+# clash): never an answer from the contract, so it gets a short 3s
+# retry. Matched on the CLI's exact messages, so that a real rejection
+# is never retried.
 #
 # #103 (EpochAlreadyPosted) and #115 (HourAlreadyPosted, this hour
 # already posted via the sub-epoch path instead) are treated as
-# success with no hash expected - post-demo-signals.sh's own
-# is_already_posted_error already matches both for the same reason.
+# success with no hash expected: the hour already has data.
 # Any other failure, or exhausting every attempt, returns 1 with the
 # last output echoed, so the caller can die with its own epoch/context
 # in the message.

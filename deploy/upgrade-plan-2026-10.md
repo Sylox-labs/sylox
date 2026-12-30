@@ -1,8 +1,8 @@
 # Testnet upgrade plan, October 2026
 
-Docs-only. Nothing in this file has been run. Every command below is
-written to be copy-pasted when the go-ahead comes, not executed while
-writing this.
+The four upgrades in this plan were run on 18 October 2026. The file is
+kept as a record: it was written before the upgrades, so "today" in it
+means the days before that date.
 
 ## The live contracts already have `upgrade()`
 
@@ -556,30 +556,11 @@ recurs daily in steady state.
 
 ## Appendix: the fresh-redeploy procedure (not needed for this upgrade)
 
-Kept for reference, for the situation it actually applies to: a
-change that needs a brand new contract address outright, not an
-in-place code upgrade. Restated from `deploy/README.md`'s own
-"Everything that needs re-running" sequence, which still applies if
-that situation ever comes up; it does not apply here, since
-`upgrade()` already works on the live contracts (see the correction
-at the top of this file).
-
-1. `deploy/deploy.sh testnet`: fresh contract addresses, fresh
-   `deployments/testnet.json`. Bump `CONSTRUCTOR_NONCE` first (the
-   script refuses to run if any precomputed address under the old
-   nonce already has a contract).
-2. The 71 hour USDC backfill (`deploy/post-demo-signals.sh testnet
-   71`), oldest first, before `deploy/smoke-testnet.sh`.
-3. DEMOUSD setup from scratch: `deploy/demo-asset.sh testnet`, then
-   `deploy/demo-asset-trigger.sh testnet`, then
-   `deploy/demo-asset-propose.sh testnet` once the triggering
-   signal's dispute window has passed.
-4. `deploy/extend-ttl.sh testnet` once, by hand, right after steps 2
-   and 3.
-5. Ship the fresh `deployments/testnet.json` to the live poster's own
-   image (a merged PR; the Railway cron service bakes this file in at
-   build time).
-6. Regenerate and redeploy the web app's own contract bindings.
+For a change that needs a brand new contract address outright, not an
+in-place code upgrade. The steps are in `deploy/README.md`, under
+"Everything that needs re-running". They do not apply here, since
+`upgrade()` already works on the live contracts (see the correction at
+the top of this file).
 
 **What would be lost, with no way to carry it forward, if this ever
 runs:** `EventRegistry` event 0 and its finalize history for the real
