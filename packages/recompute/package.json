@@ -1,0 +1,40 @@
+{
+  "name": "@sylox/recompute",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Works out one hour's Sylox numbers again from its saved raw readings, and compares them with what the contract holds.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sylox-labs/sylox.git",
+    "directory": "packages/recompute"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "sylox-recompute": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@sylox/sdk": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "5.9.3",
+    "vitest": "5.0.3"
+  }
+}

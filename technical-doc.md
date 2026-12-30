@@ -450,10 +450,10 @@ Callers treat a price or rate whose `timestamp` is older than `stale_after_epoch
 | Network | Purpose | Data source |
 | --- | --- | --- |
 | Local (quickstart) | Unit and integration tests | Mocked adapters |
-| Testnet | MVP, trials, dispute drills | Mainnet data mirrored by the keeper, posted to testnet contracts |
+| Testnet | MVP, trials, dispute drills | Testnet itself, read by the keeper; only the price comes from outside |
 | Mainnet | Production | Mainnet data |
 
-Testnet uses real mainnet signals so the feed is meaningful before launch; testnet USDC is used for collateral and payouts.
+On testnet the keeper reads testnet USDC itself: its supply, redemptions, issuer actions and pool are the testnet token's own. The price is that of USDC on the large exchanges, from Reflector's testnet feed, because the testnet token has no real market. Section 5.1 has the exact rules. Collateral and payouts use test tokens of our own, TUSD and in the demo DMUSD, not testnet USDC.
 
 ### 3.5 Repository and module map
 
@@ -776,6 +776,13 @@ The `RiskOracle` contract stores one `SignalSet` per asset per epoch, posted by 
 | `supply` | Keeper posted from ledger asset stats at the epoch's closing ledger | Recompute from ledger history. SEP-41 tokens expose no `total_supply` function, so this cannot be cross checked onchain |
 | `issuer_actions` | Clawback, set trustline flags and set options operations by the issuer | Recompute from issuer account operations |
 | `endpoint` | Not keeper posted. `RiskOracle` writes the `Staking` aggregate of reporter probes for this epoch (Section 7.4) and ignores any keeper value | Reporter signatures and evidence bundles stored in `Staking` |
+
+**As built for testnet USDC (`services/keeper`, `packages/recompute`).** The first keeper posts whole hours and measures two of these differently, because the testnet token trades at a play price that says nothing about USDC:
+
+- `peg_ratio` is the plain average of the hour's good prices from Reflector's testnet feed, which gives one every five minutes. A price is good when it is above zero, reached the ledger within 120 seconds, and is not an exact repeat of the one before. An hour needs 9 good ones out of 12. `peg_ratio_p10` is the good price a tenth of the way up from the lowest, or the average if that is lower. Both cover the hour alone, not a longer window.
+- `liquidity_2pct` is measured from the pool's own price, not from the dollar price: how much of the token the classic USDC/XLM pool can take before its price falls 2%. For a pool whose two sides multiply to a constant that is `token_reserve × (1 / √0.98 − 1)`, about 1.015% of its token side after the hour's last ledger. Order books are not counted.
+
+Two public servers have to give exactly the same readings, or the hour is not posted. If one of them is down for more than 20 minutes after the hour closed, the other is enough, and the inputs file says so. That does not hold for an hour the two already disagreed about.
 
 ### 5.2 Epochs
 
@@ -2362,6 +2369,8 @@ Four services run outside the chain: the keeper computes signals, the reporter n
 
 Since v1.5: the keeper's posting cost at the default `sub_epoch_secs` (300s) is 288 posts per asset per day (Section 23), up from 24 per asset per day pre-v1.5; this is the "posting cost at the default" Section 23 itself states.
 
+**As built (`services/keeper`).** The first version covers testnet USDC only. It posts whole hours with `post_signals`, and fills gaps up to `window_secs` back. It runs on GitHub Actions, started twice an hour by an outside clock and once more by a backup clock on GitHub. It saves one inputs file per hour on this repository's `keeper-data` branch before it posts, and keeps its key in a GitHub environment that only `main` can use. It does not post sub-epochs yet, and it does not call `finalize_endpoint`, `settle_probes`, `check_stale`, `finalize`, `resolve_timeout` or `build_hour`. Its README says how it is run and looked after.
+
 ### 18.2 Reporter node
 
 - Small container that runs the probe sequence (Section 7.1) on a schedule, signs `ProbeReport`s and submits them.
@@ -2688,7 +2697,8 @@ flowchart LR
     H -.-> B
     C --> B
     C --> T
-    B -.-> K["keeper, recompute,<br/>reporter-node (18)"]
+    B -.-> K["keeper for testnet USDC,<br/>recompute (18.1)"]
+    B -.-> R["reporter-node,<br/>rest of the keeper (18)"]
   end
 
   subgraph PB["Phase B: first event scope and markets"]
@@ -2713,11 +2723,11 @@ flowchart LR
 
   classDef done fill:#dfe,stroke:#393;
   classDef todo fill:#eee,stroke:#999;
-  class A,B,C,T,D,E,F,G done;
-  class P0,H,K,I,L,M,N todo;
+  class A,B,C,T,D,E,F,G,K done;
+  class P0,H,R,I,L,M,N todo;
 ```
 
-Green: implemented and tested as of this revision: the shared types and all seven contracts. `RiskOracle`, `EventRegistry` (Depeg and IssuerFreeze), `Staking` and `Treasury` are deployed on testnet; `MarketFactory` and `Series` run on a separate fast clock demo deployment; `Governor` is not yet deployed. Grey: not yet built: the two adapters (stubs), the keeper, recompute library, reporter node, indexer and API (until the keeper runs, nothing posts new hours on testnet), and the Phase C event kinds. `packages/sdk` exists and is used by the web app. Within Phase A, `Staking` comes before the parts of `RiskOracle` that read the endpoint aggregate and send bond instructions, and `Treasury` before the reward paths of `Staking`. `Governor` has no functional dependency on the other core contracts but is ordered last in Phase B because every privileged call across them is written against its `require_auth()` pattern (Section 16), so its interface should be stable before those calls are finalized. Phase C adds checks, evidence handling and committee tooling to `EventRegistry`; it needs no type changes (Section 1.2).
+Green: implemented and tested as of this revision: the shared types, all seven contracts, and the keeper's first version with its recompute tool (Section 18.1 says what it does). `RiskOracle`, `EventRegistry` (Depeg and IssuerFreeze), `Staking` and `Treasury` are deployed on testnet; `MarketFactory` and `Series` run on a separate fast clock demo deployment; `Governor` is not yet deployed. Grey: not yet built: the two adapters (stubs), the reporter node, the rest of the keeper, indexer and API, and the Phase C event kinds. `packages/sdk` exists and is used by the web app. Within Phase A, `Staking` comes before the parts of `RiskOracle` that read the endpoint aggregate and send bond instructions, and `Treasury` before the reward paths of `Staking`. `Governor` has no functional dependency on the other core contracts but is ordered last in Phase B because every privileged call across them is written against its `require_auth()` pattern (Section 16), so its interface should be stable before those calls are finalized. Phase C adds checks, evidence handling and committee tooling to `EventRegistry`; it needs no type changes (Section 1.2).
 
 ### 22.3 Configuration
 

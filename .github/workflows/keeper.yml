@@ -1,0 +1,106 @@
+name: Keeper
+
+# Reads the hour of testnet USDC that just closed, saves it on the
+# keeper-data branch, and posts it to the risk oracle. What each part does
+# and how to look after it: services/keeper/README.md.
+#
+# An outside clock starts this at 5 and at 35 minutes past every hour,
+# because GitHub's own clock can be late or skip a turn. keeper-clock.yml
+# is the backup.
+on:
+  workflow_dispatch:
+
+# Never two at once, and a run that is posting is never cut off.
+concurrency:
+  group: keeper
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  read:
+    name: read the hours that are due
+    # What gets saved gets posted later, so a run that somebody starts on
+    # another branch by mistake must not save anything.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      files: ${{ steps.read.outputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: keeper-data
+          path: data
+          persist-credentials: false
+      - uses: ./.github/actions/setup-keeper
+      - id: read
+        run: node services/keeper/dist/main.js measure --data data --out new
+      # The step above also fails to get an email sent, and may still have
+      # read some hours.
+      - if: ${{ !cancelled() && steps.read.outputs.files > 0 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: new-hours
+          path: new
+          if-no-files-found: error
+          retention-days: 1
+
+  # A job of its own, because it is the only one that may write to the
+  # repository, and it runs nothing that was installed from npm.
+  save:
+    name: save them on the keeper-data branch
+    needs: read
+    if: ${{ !cancelled() && needs.read.outputs.files > 0 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Once posting is on, the job below notices when no new hours arrive,
+    # and it asks for an email a few times instead of twice an hour.
+    continue-on-error: ${{ vars.KEEPER_POSTING == 'on' }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: keeper-data
+          path: data
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: new-hours
+          path: new
+      - run: services/keeper/scripts/save-hours.sh new data
+
+  post:
+    name: post the saved hours
+    needs: [read, save]
+    # Posting is switched on and off with the repository variable KEEPER_POSTING.
+    if: ${{ !cancelled() && vars.KEEPER_POSTING == 'on' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Holds the keeper's key, and gives it to the main branch only.
+    environment:
+      name: keeper-testnet
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: keeper-data
+          path: data
+          persist-credentials: false
+      - uses: ./.github/actions/setup-keeper
+      - run: node services/keeper/dist/main.js post --data data
+        env:
+          SYLOX_KEEPER_SECRET: ${{ secrets.SYLOX_KEEPER_SECRET }}
