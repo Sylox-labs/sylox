@@ -8,7 +8,7 @@
  */
 export { Sylox, type SyloxOptions } from "./client.js";
 export { Networks, type SyloxNetwork, type TestnetDeployment, type TestnetDemoAsset } from "./networks.js";
-export { SyloxError } from "./errors.js";
+export { SyloxError, extractErrorCode } from "./errors.js";
 export type { Signer } from "./signer.js";
 export { toNumber, usdc } from "./fx.js";
 export type { CacheAdapter } from "./events/cache-adapter.js";

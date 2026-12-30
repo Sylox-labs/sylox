@@ -1,0 +1,25 @@
+name: Keeper backup clock
+
+# Starts the keeper when the outside clock does not. A file of its own,
+# because GitHub switches a workflow with a schedule off, all of it, after
+# 60 days without a change in the repository.
+on:
+  schedule:
+    - cron: "20 * * * *"
+
+permissions: {}
+
+jobs:
+  start:
+    name: start the keeper
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Somebody who switches the keeper off by hand must not get an email
+    # about it every hour.
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run keeper.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

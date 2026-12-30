@@ -235,7 +235,9 @@ For the full picture, including architecture, state machine and call sequence di
 | Lending example (`contracts/lending-reference`) | Implemented and tested; reference code to copy, not deployed |
 | Web app (`web/app`) | Live on testnet: asset explorer, asset pages, events list, event page with Checkpoint and Finalize actions. Markets, positions and faucet screens are not built yet |
 | Landing site and docs site | Live at [sylox.xyz](https://sylox.xyz) and [docs.sylox.xyz](https://docs.sylox.xyz/docs) |
-| Keeper, reporter node, indexer, API services | Not built yet; until the keeper runs, nothing posts new numbers on testnet |
+| Keeper (`services/keeper`) | Reads testnet USDC every hour and saves the readings. Posting them is not switched on yet |
+| Recomputation tool (`packages/recompute`) | Works an hour's numbers out again from its saved readings |
+| Reporter node, indexer, API services | Not built yet |
 | WithdrawalHalt (Tier 2) | Planned next, after the keeper and reporter nodes |
 | Insolvency (Tier 3), MintWithoutBacking | Later build phase |
 
@@ -256,7 +258,7 @@ contracts/                 Soroban smart contracts (Rust, one Cargo workspace)
   adapters/                AMM price and FX reference adapters (Section 3.3)
   price-guard-mock/        test double for the optional PriceGuard
   lending-reference/       example for lenders: risk score to collateral factor (Section 20.2)
-services/                  offchain services (placeholders, Section 18)
+services/                  offchain services: keeper/ is built, the others are placeholders (Section 18)
   keeper/  reporter-node/  indexer/  api/
 packages/
   sdk/                     @sylox/sdk, TypeScript client over the generated bindings
@@ -307,7 +309,7 @@ A live deployment of the four contracts that were first to merge (`RiskOracle`, 
 - **The admin key stands in for Governor.** A dedicated, funded testnet identity (`sylox-testnet-admin`) is passed wherever a contract expects a `governor` address. It holds no real value.
 - **TUSD is test-only collateral, not real money.** An active keeper needs a bond the Circle testnet USDC faucet can't supply at the needed scale, so testnet uses a self-issued asset, "TUSD". It is never called USDC anywhere in this deployment; the asset Sylox actually tracks and scores is separate, real Circle testnet USDC.
 
-**The USDC numbers are made up.** Every USDC number on the shared testnet deployment, up to and including the hour that starts at 25 December 2026, 02:00 UTC, is invented sample data. Nothing posts to it at the moment. A program that posts real testnet numbers is planned ([#24](https://github.com/Sylox-labs/sylox/issues/24)). Treat every score and band from this deployment as a demonstration.
+**The USDC numbers are made up.** Every USDC number on the shared testnet deployment, up to and including the hour that starts at 25 December 2026, 02:00 UTC, is invented sample data. Nothing posts to it at the moment. [`services/keeper`](./services/keeper) will post real testnet numbers once its trial day is over ([#24](https://github.com/Sylox-labs/sylox/issues/24)). Treat every score and band from this deployment as a demonstration.
 
 Requires the `stellar` CLI version pinned in `.github/workflows/ci.yml` (`STELLAR_CLI_VERSION`) and `jq`. Run in this order (see [`deploy/README.md`](./deploy/README.md) for the details):
 

@@ -11,10 +11,11 @@
    score stale (`SCORE_STALE_AFTER_EPOCHS`).
 
 **Nothing posts hours yet.** A fresh deployment has no hours, so it has
-no score, and step 2 fails on that one check. It stays that way until a
-program posts hours. One that posts real testnet numbers is planned as
-`services/keeper` (issue #24). The check fails on the shared testnet
-deployment too: its newest hour is from 25 December 2026, 02:00 UTC.
+no score, and step 2 fails on that one check. It stays that way until
+`services/keeper` posts to it, and posting is not switched on yet: the
+keeper's README says how that is done. The check fails on the shared
+testnet deployment too: its newest hour is from 25 December 2026, 02:00
+UTC.
 
 ## `deploy.sh testnet-demo`: a separate target directory
 
@@ -218,7 +219,7 @@ only one.
 
 ## Dispute timeouts
 
-A signal dispute nobody closes before its ruling deadline stays open, with its bonds locked and its hour unbuilt, until someone calls `RiskOracle.resolve_signal_dispute_timeout` or `resolve_sub_dispute_timeout`; both are permissionless. The planned keeper service is to call every due one each epoch alongside `checkpoint_cure` (issue #20); until it runs, someone has to call them by hand. A call made after the dispute record's TTL restores the archived records at the caller's cost (`docs/design/held-repost-disputes.md` D4).
+A signal dispute nobody closes before its ruling deadline stays open, with its bonds locked and its hour unbuilt, until someone calls `RiskOracle.resolve_signal_dispute_timeout` or `resolve_sub_dispute_timeout`; both are permissionless. The keeper service is to call every due one each epoch alongside `checkpoint_cure` (issue #20). It does not do that yet, so someone has to call them by hand. A call made after the dispute record's TTL restores the archived records at the caller's cost (`docs/design/held-repost-disputes.md` D4).
 
 ## Upgrading a contract (issue #12)
 

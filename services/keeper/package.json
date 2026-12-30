@@ -1,0 +1,23 @@
+{
+  "name": "@sylox/keeper",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reads each hour's numbers for a token from public servers, saves them, and posts them to the Sylox risk oracle.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.2.1",
+    "@sylox/recompute": "*",
+    "@sylox/sdk": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "5.9.3",
+    "vitest": "5.0.3"
+  }
+}

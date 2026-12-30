@@ -8,6 +8,8 @@
     "web/docs",
     "packages/risk-bands",
     "packages/sdk",
-    "packages/badge"
+    "packages/badge",
+    "packages/recompute",
+    "services/keeper"
   ]
 }

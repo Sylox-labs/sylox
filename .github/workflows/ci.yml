@@ -478,6 +478,18 @@ jobs:
           grep '"version": "14.6.1"' packages/sdk/node_modules/@stellar/stellar-sdk/package.json
           npm test -w packages/sdk
 
+  keeper:
+    name: packages/recompute and services/keeper (build, typecheck, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Installs and builds exactly as the keeper's own runs do.
+      - uses: ./.github/actions/setup-keeper
+      - name: Typecheck
+        run: npm run typecheck -w packages/recompute -w services/keeper
+      - name: Unit tests
+        run: npm test -w packages/recompute -w services/keeper
+
   badge:
     name: packages/risk-bands and packages/badge (typecheck, test, install as a wallet would)
     runs-on: ubuntu-latest

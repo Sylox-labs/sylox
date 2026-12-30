@@ -1,0 +1,16 @@
+name: Set up the keeper
+description: Installs and builds services/keeper and the two packages it uses.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22
+        # No cache, because other workflows of this repository fill it, and
+        # this also runs in the job that holds the keeper's key.
+        package-manager-cache: false
+    # No package gets to run code of its own while it is installed.
+    - run: npm ci --ignore-scripts --no-audit --no-fund -w packages/sdk -w packages/recompute -w services/keeper
+      shell: bash
+    - run: npm run build -w packages/sdk -w packages/recompute -w services/keeper
+      shell: bash
