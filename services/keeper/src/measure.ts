@@ -4,7 +4,7 @@ import type { KeeperConfig, Server, TokenSource } from "./config.js";
 import { readEvents, type EventsReading } from "./events.js";
 import { WIPED, readHistory, wasWiped, type HistoryReading } from "./history.js";
 import { ServerProblem, type Http } from "./net.js";
-import { MAX_HOURS_PER_RUN, hoursBehind, hoursToRead, newestReadable } from "./plan.js";
+import { hoursBehind, hoursForOneRun, hoursToRead, newestReadable } from "./plan.js";
 import { disagreedHours, readHour, savedHours, writeHourText } from "./store.js";
 
 export interface MeasureReport {
@@ -73,7 +73,7 @@ export async function measureToken(
   // Hours from before the first one belong to a testnet that was wiped since, and one that is still to come cannot have been read.
   const saved = [...(await savedHours(dirs.data, token.folder))].filter((hour) => hour >= token.firstHour && hour <= newestReadable(now));
   const due = hoursToRead(now, token.firstHour, new Set(saved));
-  const hours = due.slice(0, MAX_HOURS_PER_RUN);
+  const hours = hoursForOneRun(now, due);
   const report: MeasureReport = {
     saved: [],
     missing: [],

@@ -6,6 +6,7 @@ import {
   WINDOW_SECS,
   closesAt,
   hoursBehind,
+  hoursForOneRun,
   hoursToPost,
   hoursToRead,
   newestReadable,
@@ -97,6 +98,33 @@ describe("the hours to read", () => {
     const saved = new Set([HOUR - 1, HOUR]);
     hoursToRead(CLOSES_AT + 300, 0, saved);
     expect([...saved]).toEqual([HOUR - 1, HOUR]);
+  });
+});
+
+describe("the hours that one run reads", () => {
+  const LAST_SECOND_OF_FIRST_HALF = CLOSES_AT + 1_799;
+  const SECOND_HALF = CLOSES_AT + 1_800;
+
+  it.each([0, 1, 2, 11, 12])("are all of them when %i are due", (due) => {
+    const toRead = down(HOUR, HOUR - due + 1);
+    for (const now of [CLOSES_AT + 300, LAST_SECOND_OF_FIRST_HALF, SECOND_HALF, CLOSES_AT + 2_100]) expect(hoursForOneRun(now, toRead)).toEqual(toRead);
+  });
+
+  it.each([13, 14, 24, 72])("are the 12 newest of %i in the first half of an hour", (due) => {
+    for (const now of [CLOSES_AT, CLOSES_AT + 300, CLOSES_AT + 1_200, LAST_SECOND_OF_FIRST_HALF]) {
+      expect(hoursForOneRun(now, down(HOUR, HOUR - due + 1))).toEqual(down(HOUR, HOUR - 11));
+    }
+  });
+
+  it.each([13, 14, 24, 72])("are the newest and the 11 oldest of %i in the second half, still newest first", (due) => {
+    const oldest = HOUR - due + 1;
+    for (const now of [SECOND_HALF, CLOSES_AT + 2_100, CLOSES_AT + 3_599]) expect(hoursForOneRun(now, down(HOUR, oldest))).toEqual([HOUR, ...down(oldest + 10, oldest)]);
+  });
+
+  it("are chosen by their place in the list, so gaps between them make no difference", () => {
+    const toRead = down(HOUR, HOUR - 40).filter((hour) => hour % 2 === 0);
+    expect(hoursForOneRun(CLOSES_AT + 300, toRead)).toEqual(toRead.slice(0, 12));
+    expect(hoursForOneRun(SECOND_HALF, toRead)).toEqual([toRead[0], ...toRead.slice(-11)]);
   });
 });
 
@@ -427,14 +455,14 @@ describe("the low balance reminder", () => {
 
 describe("a whole outage, from the first missed hour until all is filled in", () => {
   /** Goes through every run, before, during and after, and gives back the hours that were never posted. */
-  function lost(starts: string, hours: number, what: "reading" | "posting"): number[] {
+  function lost(starts: string, hours: number, what: "reading" | "posting", unreadable: ReadonlySet<number> = NONE): number[] {
     const from = at(starts);
     const to = from + hours * HOUR_SECS;
     const firstHour = newestReadable(from - BEFORE);
     const [saved, posted] = [new Set<number>(), new Set<number>()];
     for (const now of TWICE_AN_HOUR(from - BEFORE, to + 12 * HOUR_SECS)) {
       const works = (part: string) => part !== what || now < from || now >= to;
-      if (works("reading")) for (const hour of hoursToRead(now, firstHour, saved).slice(0, MAX_HOURS_PER_RUN)) saved.add(hour);
+      if (works("reading")) for (const hour of hoursForOneRun(now, hoursToRead(now, firstHour, saved))) if (!unreadable.has(hour)) saved.add(hour);
       if (!works("posting")) continue;
       for (const hour of hoursToPost(now, firstHour, saved, posted).slice(0, MAX_HOURS_PER_RUN)) {
         expect([hour, contractTakes(hour, now), contractTakes(hour, now + 120)]).toEqual([hour, true, true]);
@@ -446,7 +474,7 @@ describe("a whole outage, from the first missed hour until all is filled in", ()
   const hourFrom = (time: string) => at(time) / HOUR_SECS;
 
   it.each([
-    ["reading", 1], ["reading", 24], ["reading", 48], ["reading", 69],
+    ["reading", 1], ["reading", 24], ["reading", 48], ["reading", 70],
     ["posting", 1], ["posting", 24], ["posting", 48], ["posting", 70],
   ] as const)("costs no hour when there is no %s for %i hours, whatever minute it starts", (what, hours) => {
     for (let minute = 0; minute < 60; minute++) expect(lost(written(at("2026-12-01 10:00") + minute * 60), hours, what)).toEqual([]);
@@ -455,31 +483,40 @@ describe("a whole outage, from the first missed hour until all is filled in", ()
   it("costs only the hours that the contract no longer takes when it is longer", () => {
     // Out for 100 hours, until 5 December at 14:10. At 14:35 the oldest hour the contract still takes is the one that closed on the 2nd at 15:00.
     expect(lost("2026-12-01 10:10", 100, "posting")).toEqual(up(hourFrom("2026-12-01 10:00"), hourFrom("2026-12-02 13:00")));
-    // Reading takes the newest hours first, so the oldest ones are not reached until the sixth run, and then it is too late for three.
-    expect(lost("2026-12-01 10:10", 100, "reading")).toEqual(up(hourFrom("2026-12-01 10:00"), hourFrom("2026-12-02 16:00")));
+    expect(lost("2026-12-01 10:10", 100, "reading")).toEqual(up(hourFrom("2026-12-01 10:00"), hourFrom("2026-12-02 13:00")));
+  });
+
+  it.each([12, 20])("costs no other hour when %i in a row can never be read, wherever they are", (count) => {
+    for (const hours of [24, 48, 70]) {
+      const first = hourFrom("2026-12-01 10:00");
+      for (let from = first; from + count <= first + hours; from += 3) {
+        const unreadable = new Set(up(from, from + count - 1));
+        expect(lost("2026-12-01 10:10", hours, "reading", unreadable)).toEqual([...unreadable]);
+      }
+    }
   });
 });
 
 describe("catching up on three days", () => {
   /** What a few runs in a row do, when each one takes only so many hours. */
-  function runs(count: number, due: (now: number, done: Set<number>) => number[]) {
+  function runs(count: number, due: (now: number, done: Set<number>) => number[], take: (now: number, due: number[]) => number[]) {
     const done = new Set<number>();
     return Array.from({ length: count }, (_, i) => {
       const now = CLOSES_AT + 300 + i * 1_800;
       const all = due(now, done);
-      const taken = all.slice(0, MAX_HOURS_PER_RUN);
+      const taken = take(now, all);
       for (const hour of taken) done.add(hour);
       const behind = hoursBehind(now, [...done])!;
       return { now, taken: taken.length, behind, email: shouldEmail(now, behind, "none", all.length - taken.length) };
     });
   }
-  const reading = () => runs(8, (now, done) => hoursToRead(now, 0, done));
-  const posting = () => runs(8, (now, done) => hoursToPost(now, 0, ALL, done));
+  const reading = () => runs(8, (now, done) => hoursToRead(now, 0, done), hoursForOneRun);
+  const posting = () => runs(8, (now, done) => hoursToPost(now, 0, ALL, done), (_now, due) => due.slice(0, MAX_HOURS_PER_RUN));
 
   it("takes 12 hours in each run", () => {
     expect(MAX_HOURS_PER_RUN).toBe(12);
-    // A new hour closes before every second run. The oldest three are too old before reading, which starts with the newest, gets to them.
-    expect(reading().map(({ taken }) => taken)).toEqual([12, 12, 12, 12, 12, 12, 1, 0]);
+    // All 72, and the three that closed in the meantime.
+    expect(reading().map(({ taken }) => taken)).toEqual([12, 12, 12, 12, 12, 12, 3, 0]);
     expect(posting().map(({ taken }) => taken)).toEqual([12, 12, 12, 12, 12, 12, 3, 0]);
   });
 

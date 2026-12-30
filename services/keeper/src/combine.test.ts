@@ -275,6 +275,9 @@ describe("a server that is missing", () => {
       expect(combine({ histories: supplies, events: [events(E1)], problems, now })).toEqual(theyDisagree(`${H1} and ${H2} disagree about the supply`));
       expect(combine({ histories: [history(H1), silentHistory(H2)], events: prices, problems, now })).toEqual(theyDisagree(`${E1} and ${E2} disagree about the price`));
       expect(combine({ histories: [silentHistory(H1), history(H2)], events: flows, problems, now })).toEqual(theyDisagree(`${E1} and ${E2} disagree about issuing and redeeming`));
+      // A price belongs to an hour by its time alone, so this one shows even when no server of the other kind is left.
+      expect(combine({ histories: [silentHistory(H1), silentHistory(H2)], events: prices, problems, now })).toEqual(theyDisagree(`${E1} and ${E2} disagree about the price`));
+      expect(combine({ histories: [], events: prices, problems, now })).toEqual(theyDisagree(`${E1} and ${E2} disagree about the price`));
     }
   });
 

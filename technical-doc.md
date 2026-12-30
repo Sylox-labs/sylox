@@ -2369,7 +2369,7 @@ Four services run outside the chain: the keeper computes signals, the reporter n
 
 Since v1.5: the keeper's posting cost at the default `sub_epoch_secs` (300s) is 288 posts per asset per day (Section 23), up from 24 per asset per day pre-v1.5; this is the "posting cost at the default" Section 23 itself states.
 
-**As built (`services/keeper`).** The first version covers testnet USDC only. It posts whole hours with `post_signals`, and fills gaps up to `window_secs` back. It runs on GitHub Actions twice an hour, saves one inputs file per hour on this repository's `keeper-data` branch before it posts, and keeps its key in a GitHub environment that only `main` can use. It does not post sub-epochs yet, and it does not call `finalize_endpoint`, `settle_probes`, `check_stale`, `finalize`, `resolve_timeout` or `build_hour`. Its README says how it is run and looked after.
+**As built (`services/keeper`).** The first version covers testnet USDC only. It posts whole hours with `post_signals`, and fills gaps up to `window_secs` back. It runs on GitHub Actions, started twice an hour by an outside clock and once more by a backup clock on GitHub. It saves one inputs file per hour on this repository's `keeper-data` branch before it posts, and keeps its key in a GitHub environment that only `main` can use. It does not post sub-epochs yet, and it does not call `finalize_endpoint`, `settle_probes`, `check_stale`, `finalize`, `resolve_timeout` or `build_hour`. Its README says how it is run and looked after.
 
 ### 18.2 Reporter node
 

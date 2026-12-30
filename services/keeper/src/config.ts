@@ -19,7 +19,7 @@ export interface TokenSource {
   feed: { contract: string; symbol: string; decimals: number };
   /** The id of the token's XLM pool. It follows from the two assets and the fixed fee, so there is only one. */
   pool: string;
-  /** Nothing before this hour is read or posted. After testnet is wiped, move it to the hour the new contracts start. */
+  /** Nothing before this hour is read or posted. After testnet is wiped and the contracts are there again, move it to the hour that just closed. */
   firstHour: number;
 }
 

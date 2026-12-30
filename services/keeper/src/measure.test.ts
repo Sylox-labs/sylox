@@ -588,17 +588,23 @@ describe("hours of a made-up testnet", () => {
     expect(file(1).supply).toBe("400013930000100");
   });
 
-  it("are read 12 at a time, newest first, when more are due", async () => {
-    const net = testnet(18);
-    const [older, newer] = [net.hours.slice(0, 6), net.hours.slice(6)];
-    const first = await runAt(late(net), placesOf(net), []);
-    expect(first.files).toEqual(filesOf(net, newer));
-    expect(first.report).toMatchObject({ missing: [], left: 6, behind: 0, needsPerson: [] });
-    expect(first.report.saved.map(({ hour }) => hour)).toEqual(newestFirst(newer));
+  it("are read 12 at a time when more are due: the newest ones first, and in the second half of an hour the oldest", async () => {
+    const net = testnet(26);
+    const first = await runAt(net.closed + 5 * MINUTE, placesOf(net), []);
+    expect(first.files).toEqual(filesOf(net, net.hours.slice(14)));
+    expect(first.report).toMatchObject({ missing: [], left: 14, behind: 0, needsPerson: [] });
+    expect(first.report.saved.map(({ hour }) => hour)).toEqual(newestFirst(net.hours.slice(14)));
 
-    const second = await runAt(late(net), placesOf(net), saved(net, newer));
-    expect(second.files).toEqual(filesOf(net, older));
-    expect(second.report).toMatchObject({ missing: [], left: 0, behind: 0 });
+    // The newest hour that is still missing comes along, whatever else is read.
+    const second = await runAt(late(net), placesOf(net), saved(net, net.hours.slice(14)));
+    const [oldest, newest] = [net.hours.slice(0, 11), net.hours.slice(13, 14)];
+    expect(second.files).toEqual(filesOf(net, [...oldest, ...newest]));
+    expect(second.report).toMatchObject({ missing: [], left: 2, behind: 0, needsPerson: [] });
+    expect(second.report.saved.map(({ hour }) => hour)).toEqual(newestFirst([...oldest, ...newest]));
+
+    const third = await runAt(late(net), placesOf(net), saved(net, [...net.hours.slice(0, 11), ...net.hours.slice(13)]));
+    expect(third.files).toEqual(filesOf(net, net.hours.slice(11, 13)));
+    expect(third.report).toMatchObject({ missing: [], left: 0, behind: 0 });
   });
 
   it.each([
@@ -610,15 +616,18 @@ describe("hours of a made-up testnet", () => {
     expect([report.saved.length, report.left]).toEqual([12, left]);
   });
 
-  it("all come from two servers in a full run, even if one of them takes four seconds for each answer", async () => {
+  it.each([
+    ["first", 5, (hours: number[]) => hours.slice(8)],
+    ["second", 35, (hours: number[]) => [...hours.slice(1, 12), ...hours.slice(19)]],
+  ])("all come from two servers in a full run in the %s half of an hour, even if one of them takes four seconds for each answer", async (_half, minute, read) => {
     const net = testnet(20);
     vi.useFakeTimers({ toFake: ["Date"] });
     const slow: Fault = (question, reply) => {
       if (isFor(HISTORY_B, question)) vi.setSystemTime(Date.now() + 4_000);
       return reply;
     };
-    const { report, files } = await runAt(late(net), placesOf(net, { fault: slow }), saved(net, net.hours.slice(0, 1)));
-    expect(files).toEqual(filesOf(net, net.hours.slice(8)));
+    const { report, files } = await runAt(net.closed + minute * MINUTE, placesOf(net, { fault: slow }), saved(net, net.hours.slice(0, 1)));
+    expect(files).toEqual(filesOf(net, read(net.hours)));
     expect(report).toMatchObject({ missing: [], left: 7 });
   });
 

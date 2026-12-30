@@ -35,9 +35,21 @@ function hoursInWindow(now: number, firstHour: number, margin = 0): number[] {
   return hours;
 }
 
-/** The hours still to be read, newest first, so that the score is up to date again before older gaps are filled. */
+/** The hours still to be read, newest first. */
 export function hoursToRead(now: number, firstHour: number, saved: ReadonlySet<number>): number[] {
   return hoursInWindow(now, firstHour).filter((hour) => !saved.has(hour));
+}
+
+/**
+ * The ones of these hours that one run reads. The newest is always one of
+ * them, so that the score is up to date again first. In the first half of
+ * an hour the others are the newest too, and in the second half they are
+ * the oldest: those get too old next, and a dozen newer ones that nobody
+ * can read would keep them waiting until then.
+ */
+export function hoursForOneRun(now: number, toRead: readonly number[]): number[] {
+  if (firstRunOfHour(now) || toRead.length <= MAX_HOURS_PER_RUN) return toRead.slice(0, MAX_HOURS_PER_RUN);
+  return [...toRead.slice(0, 1), ...toRead.slice(1 - MAX_HOURS_PER_RUN)];
 }
 
 /** The saved hours still to be posted, oldest first. */

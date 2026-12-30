@@ -30,18 +30,12 @@ const IN_WORDS: Record<keyof HourHistory, string> = {
   issuerFlagChanges: "the issuer's settings",
 };
 
-/** What one event server says about one hour, and everything after it that the supply depends on. */
-interface HourEvents {
-  prices: HourFile["price"]["readings"];
-  flows: Flow[];
-}
-
-function eventsFrom(reading: EventsReading, hour: number, first: number): HourEvents {
+/** The prices that one event server has for one hour. */
+function pricesOf(reading: EventsReading, hour: number): HourFile["price"]["readings"] {
   const start = hour * HOUR_SECS;
   // If a stamp was sent twice, the feed keeps the later one.
   const byStamp = new Map(reading.prices.map((price) => [price.stamp, price]));
-  const prices = [...byStamp.values()].filter(({ stamp }) => stamp >= start && stamp <= start + HOUR_SECS).sort((a, b) => a.stamp - b.stamp);
-  return { prices, flows: reading.flows.filter((flow) => flow.ledger >= first) };
+  return [...byStamp.values()].filter(({ stamp }) => stamp >= start && stamp <= start + HOUR_SECS).sort((a, b) => a.stamp - b.stamp);
 }
 
 const sum = (flows: readonly Flow[], kind: Flow["kind"]) => flows.filter((flow) => flow.kind === kind).reduce((total, flow) => total + flow.amount, 0n);
@@ -71,24 +65,24 @@ export function combineHour(
     const found = reading.hours.get(hour);
     return found && reading.total ? [{ server: reading.server, total: reading.total, found }] : [];
   });
+  const answers = events.map((reading) => ({ ...reading, prices: pricesOf(reading, hour) }));
+  const [event, ...otherEvents] = answers;
   const [history, ...otherHistories] = withHistory;
-  if (!history) return no(problems.join("; ") || "no history server had this hour");
 
   // A disagreement comes before a missing server. Otherwise nobody would note it, and a later run could believe the wrong one of the two.
+  for (const other of otherEvents) if (!same(event!.prices, other.prices)) return disagree([event!.server, other.server], "the price");
+  if (!history) return no(problems.join("; ") || "no history server had this hour");
   const { found } = history;
   for (const other of otherHistories) {
     const differs = (Object.keys(IN_WORDS) as (keyof HourHistory)[]).find((name) => found[name] !== other.found[name]);
     if (differs) return disagree([history.server, other.server], IN_WORDS[differs]);
   }
   if (withHistory.some(({ total }) => total.ledger < found.last)) return no("a supply figure is from before the hour closed");
-  if (events.length === 0) return no(problems.join("; ") || "no event server had this hour");
+  if (!event) return no(problems.join("; ") || "no event server had this hour");
 
-  const answers = events.map((reading) => ({ server: reading.server, to: reading.to, ...eventsFrom(reading, hour, found.first) }));
-  const [event, ...otherEvents] = answers as [(typeof answers)[number], ...typeof answers];
-  for (const other of otherEvents) {
-    if (!same(event.prices, other.prices)) return disagree([event.server, other.server], "the price");
-    if (!same(event.flows, other.flows)) return disagree([event.server, other.server], "issuing and redeeming");
-  }
+  // The supply depends on everything since the hour began, so that has to be the same too.
+  const since = (flows: readonly Flow[]) => flows.filter((flow) => flow.ledger >= found.first);
+  for (const other of otherEvents) if (!same(since(event.flows), since(other.flows))) return disagree([event.server, other.server], "issuing and redeeming");
   if (withHistory.some(({ total }) => total.ledger > event.to)) return no("a supply figure is newer than the events read");
 
   const supplies = withHistory.map(({ total }) => supplyAt(found.last, total, event.flows));
@@ -99,7 +93,7 @@ export function combineHour(
     return no(`${waiting}: ${problems.join("; ")}`);
   }
 
-  const flows = event.flows.filter((flow) => flow.ledger <= found.last);
+  const flows = since(event.flows).filter((flow) => flow.ledger <= found.last);
   const file: HourFile = {
     format: HOUR_FORMAT,
     network: "testnet",

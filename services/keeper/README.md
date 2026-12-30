@@ -9,7 +9,7 @@ Reads real numbers for testnet USDC every hour, saves them, and posts them to th
 | Price and low price | [Reflector's](https://reflector.network) price feed on testnet, twelve prices an hour |
 | Sellable | The USDC/XLM pool on testnet: how much USDC it can take before its own price falls 2% |
 | Net redeemed | The USDC contract's own events: redeemed minus issued |
-| Supply | Horizon's total for the token. It stops counting what lies in a contract when that contract's storage time runs out, so it can move a little on its own |
+| Supply | Horizon's total for the token. Horizon stops counting a contract's balance when that balance's storage time runs out, about 30 days after somebody last touched it, so the total can move a little on its own |
 | Issuer actions | The same events, for clawbacks and frozen holders, and the issuer's account |
 
 Two things to know when you read them. The price is that of USDC on the large exchanges, because the testnet token has no real market. And one account owns nearly all of the testnet pool, so "sellable" can fall to almost nothing in an hour.
@@ -20,7 +20,7 @@ Two things to know when you read them. The price is that of USDC on the large ex
 
 - **Two servers have to agree.** Every reading comes from two public servers. If they differ, or something is missing, the hour is not saved and not posted. A disagreement is also noted, and from then on that hour is only saved once two servers agree. Only prices are different: one that the feed itself never sent is not waited for. The hour is saved without it and not read again, and with fewer than 9 good prices out of 12 it is not posted.
 - **If one server is down or far too slow, the other is enough**, but only from 20 minutes after the hour closed. The saved file names the servers it came from. When 24 hours in a row had no second server, somebody has to look at it.
-- **It catches up by itself.** The contract takes an hour until 72 hours after it closed, so every run also tries the hours that are still missing, 12 at a time. After that a missing hour is given up, and the score is worked out without it.
+- **It catches up by itself.** The contract takes an hour until 72 hours after it closed, so every run also tries the hours that are still missing, 12 at a time. It always takes the newest one, and in the second half of an hour the oldest ones with it, before they get too old. An hour that is still missing after 72 hours is given up, and the score is worked out without it.
 - **It spends little.** At most 50 XLM for one hour and 100 XLM in one run.
 - **It knows its own hours.** An hour is saved before it is posted. Before a run posts anything, it compares all hours that the contract shows, which is ten days, with the saved files. If one has other numbers, or no file, somebody else posted it with the keeper's key, and the keeper posts nothing more. The score then goes out of date, which is better than a wrong one.
 - **It sends a few emails, not dozens.** A run that fails makes GitHub send one, so it fails only at the times below. The page of every run on GitHub says what was read and posted, and what was not and why.
@@ -45,7 +45,7 @@ Everybody who may push to this repository can also change what is on `keeper-dat
 
 ## Try it
 
-This reads the newest 12 hours, which takes about a minute, and then asks the contract whether it would take the newest one that it does not have yet. It needs no key and sends nothing. Once the keeper posts, the contract usually has them all, and then the last command only says that nothing was sent.
+This reads 12 hours, the newest one among them, which takes a minute or two, and then asks the contract whether it would take the newest one that it does not have yet. It needs no key and sends nothing. Once the keeper posts, the contract usually has them all, and then the last command only says that nothing was sent.
 
 ```sh
 npm ci
