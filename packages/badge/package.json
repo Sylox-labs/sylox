@@ -1,6 +1,6 @@
 {
   "name": "@sylox/badge",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "description": "Show a Stellar token's Sylox issuer risk in a wallet. Framework-free core plus a React component.",
   "license": "Apache-2.0",
   "repository": {
@@ -33,7 +33,8 @@
     "dist"
   ],
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "tag": "beta"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -42,7 +43,7 @@
     "prepack": "rm -rf dist && npm run build"
   },
   "dependencies": {
-    "@sylox/risk-bands": "^0.1.0"
+    "@sylox/risk-bands": "^0.1.0-beta.1"
   },
   "peerDependencies": {
     "react": ">=18"

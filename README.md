@@ -230,8 +230,8 @@ For the full picture, including architecture, state machine and call sequence di
 | `MarketFactory`, `Series` | Implemented and tested; not yet part of the testnet deployment |
 | `Governor` | Implemented and tested; not yet deployed. The testnet admin key stands in for it until the handover in [`docs/design/governor.md`](./docs/design/governor.md) Section 10 |
 | AMM price and FX adapters | Stubs |
-| `@sylox/sdk` (`packages/sdk`) | In use by the web app; ready to publish to npm |
-| Wallet badge (`packages/badge`) and its band labels (`packages/risk-bands`) | Implemented and tested; ready to publish to npm, `@sylox/risk-bands` first |
+| `@sylox/sdk` (`packages/sdk`) | In use by the web app; beta on npm |
+| Wallet badge (`packages/badge`) and its band labels (`packages/risk-bands`) | Implemented and tested; beta on npm |
 | Lending example (`contracts/lending-reference`) | Implemented and tested; reference code to copy, not deployed |
 | Web app (`web/app`) | Live on testnet: asset explorer, asset pages, events list, event page with Checkpoint and Finalize actions. Markets, positions and faucet screens are not built yet |
 | Landing site and docs site | Live at [sylox.xyz](https://sylox.xyz) and [docs.sylox.xyz](https://docs.sylox.xyz/docs) |

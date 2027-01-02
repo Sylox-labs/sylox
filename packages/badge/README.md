@@ -2,10 +2,10 @@
 
 Show a Stellar token's [Sylox](https://www.sylox.xyz) issuer risk next to it in your wallet.
 
-> **Testnet only, and still changing.** Testnet scores are a demonstration, not a real risk assessment. Breaking changes come in minor releases, such as 0.1 to 0.2.
+> **Beta, testnet only.** Testnet scores are a demonstration, not a real risk assessment. Any new beta can change the API or the look, so pin the exact version you tested.
 
 ```sh
-npm install @sylox/badge @sylox/sdk
+npm install @sylox/badge@beta @sylox/sdk@beta
 ```
 
 If your project does not have `@stellar/stellar-sdk` yet, install it too. The [`@sylox/sdk` page](https://www.npmjs.com/package/@sylox/sdk) lists the versions that work.

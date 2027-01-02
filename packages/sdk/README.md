@@ -2,10 +2,10 @@
 
 Read issuer risk scores and credit events for Stellar tokens from the [Sylox](https://www.sylox.xyz) protocol.
 
-> **Testnet only, and still changing.** Testnet scores are a demonstration, not a real risk assessment. Breaking changes come in minor releases, such as 0.1 to 0.2.
+> **Beta, testnet only.** Testnet scores are a demonstration, not a real risk assessment. Any new beta can change the API, so pin the exact version you tested.
 
 ```sh
-npm install @sylox/sdk
+npm install @sylox/sdk@beta
 ```
 
 Works with `@stellar/stellar-sdk` 14.6.1 through 17, except 17.0.0. If your project does not have it yet, install it too. If it does, leave it out of the command, so npm keeps your version. Before 16.3.0, TypeScript also needs `skipLibCheck: true`. Sending transactions has only been tested on 17.

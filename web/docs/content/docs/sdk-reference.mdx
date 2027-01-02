@@ -11,11 +11,10 @@ data service ships.
 
 ## Installation
 
-`@sylox/sdk` and `@sylox/badge` are ready to publish but not on npm
-yet. Once they are, install them the ordinary way:
+`@sylox/sdk` and `@sylox/badge` are on npm as a beta:
 
 ```bash
-npm install @sylox/sdk @sylox/badge
+npm install @sylox/sdk@beta @sylox/badge@beta
 ```
 
 They work with `@stellar/stellar-sdk` 14.6.1 through 17, except 17.0.0.
@@ -24,8 +23,8 @@ it out of the command, so npm keeps your version. Before 16.3.0,
 TypeScript also needs `skipLibCheck: true`. Sending transactions has
 only been tested on 17.
 
-Both are 0.x releases, so a minor version (0.1 to 0.2) can change the
-API.
+Any new beta can change the API or the look of the badge, so pin the
+exact version you tested.
 
 Inside this repo (an npm workspace), npm links each name to its folder
 under `packages/`. Build them once before importing them:
