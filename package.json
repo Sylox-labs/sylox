@@ -11,5 +11,14 @@
     "packages/badge",
     "packages/recompute",
     "services/keeper"
-  ]
+  ],
+  "overrides": {
+    "@hot-wallet/sdk": "npm:htm@3.1.1",
+    "@reown/appkit": "npm:htm@3.1.1",
+    "@walletconnect/sign-client": "npm:htm@3.1.1",
+    "axios": "^1.23.0",
+    "@stellar/freighter-api": {
+      "semver": "^7.8.6"
+    }
+  }
 }
