@@ -1,29 +1,33 @@
-import { Inter, Space_Mono, Big_Shoulders } from "next/font/google";
+import localFont from "next/font/local";
 
-// Only the weights actually used anywhere on the page (brief §4.4, §5.5 —
-// Proofbridge shipped 178KB of a font nobody used; audit this list against
-// the final bundle before shipping).
+// The font files live in ./fonts, so a build never has to download them:
+// builds used to fail now and then because Google's font server did not
+// answer. They are Google Fonts' own "latin" files, unchanged, each under
+// the SIL Open Font License next to it.
 
-export const inter = Inter({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
+// One file holds every weight (a variable font).
+export const inter = localFont({
+  src: "./fonts/inter-latin.woff2",
+  weight: "300 600",
   variable: "--font-inter",
   display: "swap",
 });
 
-export const spaceMono = Space_Mono({
-  subsets: ["latin"],
-  weight: ["400", "700"],
+export const spaceMono = localFont({
+  src: [
+    { path: "./fonts/space-mono-latin-400.woff2", weight: "400" },
+    { path: "./fonts/space-mono-latin-700.woff2", weight: "700" },
+  ],
   variable: "--font-space-mono",
   display: "swap",
 });
 
 // Display stand-in for the brand's hand-drawn wordmark (brief §4.4). Swap
-// for a licensed face later by changing this import and keeping the same
-// --font-display-family token.
-export const bigShoulders = Big_Shoulders({
-  subsets: ["latin"],
-  weight: ["700", "800", "900"],
+// for a licensed face later by changing this file and keeping the same
+// --font-display-family token. One file holds every weight.
+export const bigShoulders = localFont({
+  src: "./fonts/big-shoulders-latin.woff2",
+  weight: "700 900",
   variable: "--font-display-family",
   display: "swap",
 });
